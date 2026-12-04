@@ -75,6 +75,7 @@ processes, and the table of the biggest ones.
 |---|---|
 | `help_section` | Print the title of a help section in bold capitals. |
 | `to_clipboard` | Copy what comes in to the clipboard, with the tool this system has. |
+| `default_branch` | Find the default branch of a git remote. |
 
 A bash spell loads it with one line (a spell in `git/` goes up one folder
 first):

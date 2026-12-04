@@ -30,3 +30,24 @@ to_clipboard() {
     return 1
   fi
 }
+
+# default_branch [<remote>]: the default branch of the remote (origin unless
+# you name one): what its HEAD points at, or main, or master. The same rule as
+# default_branch in lib/spellbook.xsh.
+default_branch() {
+  local remote=${1:-origin} head name
+  if head=$(git symbolic-ref --short "refs/remotes/$remote/HEAD" 2>/dev/null); then
+    echo "${head#"$remote"/}"
+    return
+  fi
+
+  # A repo that was not cloned has no <remote>/HEAD. Look for the branch itself.
+  for name in main master; do
+    if git show-ref --verify --quiet "refs/remotes/$remote/$name" ||
+      git show-ref --verify --quiet "refs/heads/$name"; then
+      echo "$name"
+      return
+    fi
+  done
+  echo main
+}

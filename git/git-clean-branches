@@ -3,6 +3,9 @@
 
 set -euo pipefail
 
+# shellcheck source=lib/spellbook.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/spellbook.sh"
+
 dry_run=false
 remote=false
 main_branch=
@@ -27,20 +30,8 @@ done
 
 current_branch=$(git branch --show-current 2>/dev/null || echo "")
 
-# With no branch given, compare against the remote's default branch: what
-# origin/HEAD points at. A repo that was not cloned has no origin/HEAD, so
-# fall back to main, or to master.
-if [[ -z $main_branch ]]; then
-  main_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)
-  main_branch=${main_branch#origin/}
-fi
-if [[ -z $main_branch ]]; then
-  if git show-ref --verify --quiet refs/heads/main; then
-    main_branch=main
-  else
-    main_branch=master
-  fi
-fi
+# With no branch given, compare against the remote's default branch.
+[[ -n $main_branch ]] || main_branch=$(default_branch)
 
 run() {
   if $dry_run; then
