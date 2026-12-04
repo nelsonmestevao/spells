@@ -101,6 +101,13 @@ commit on-master file
 expect "main" in_dir on-main "$helper" default_branch
 expect "master" in_dir on-master "$helper" default_branch
 
+# The bash spells have a default_branch of their own, with the same rule.
+bash_default_branch() {
+  bash -c 'source "$1/lib/spellbook.sh" && default_branch' _ "$SPELLS"
+}
+expect "main" in_dir on-main bash_default_branch
+expect "master" in_dir on-master bash_default_branch
+
 # A spell that loads the shared helpers must not keep its own copy of one.
 # Copies drift apart, and the copy would win over the import.
 shared=$(sed -n 's/^def \([a-z_]*\)(.*/\1/p' "$SPELLS/lib/spellbook.xsh" | paste -sd '|' -)
