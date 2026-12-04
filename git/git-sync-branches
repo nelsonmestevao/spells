@@ -25,7 +25,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-from spellbook import default_branch, failure, log_info, log_warn, parse_args, spin, step, success, worktrees
+from spellbook import default_branch, failure, log_info, log_warn, parse_args, rebase_and_push, spin, step, worktrees
 
 
 def list_branches():
@@ -52,24 +52,11 @@ def main(args):
 
     log_info(f"Found {len(branches)} branch{'es' if len(branches) != 1 else ''} ({', '.join(branches)}) to sync")
 
-
     for branch in branches:
-        title = f"Syncing {branch}"
-
-        if not spin(title, ["git", "checkout", branch]):
+        if spin(f"Syncing {branch}", ["git", "checkout", branch]):
+            rebase_and_push(branch, f"{remote}/{remote_branch}")
+        else:
             failure(f"Failed to checkout {branch}")
-            continue
-
-        if not spin(title, ["git", "rebase", f"{remote}/{remote_branch}"]):
-            failure(f"Failed to rebase {branch} onto {remote}/{remote_branch}")
-            step(f"Aborting rebase for {branch}", ["git", "rebase", "--abort"])
-            continue
-
-        if not spin(title, ["git", "push", "--force-with-lease", "--force-if-includes"]):
-            failure(f"Failed to push {branch}")
-            continue
-
-        success(title)
 
 if __name__ == "__main__":
     main(parse_args(__doc__, __file__, version="0.1.6"))

@@ -25,7 +25,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-from spellbook import default_branch, failure, log_info, log_warn, parse_args, spin, step, success, worktrees
+from spellbook import default_branch, log_info, log_warn, parse_args, rebase_and_push, step, worktrees
 
 
 def list_worktrees():
@@ -55,19 +55,8 @@ def main(args):
     original_dir = os.getcwd()
 
     for path, branch in to_sync:
-        title = f"Syncing {branch}"
         os.chdir(path)
-
-        if not spin(title, ["git", "rebase", f"{remote}/{remote_branch}"]):
-            failure(f"Failed to rebase {branch} onto {remote}/{remote_branch}")
-            step(f"Aborting rebase for {branch}", ["git", "rebase", "--abort"])
-            continue
-
-        if not spin(title, ["git", "push", "--force-with-lease", "--force-if-includes"]):
-            failure(f"Failed to push {branch} onto {remote}/{remote_branch}")
-            continue
-
-        success(title)
+        rebase_and_push(branch, f"{remote}/{remote_branch}")
 
     os.chdir(original_dir)
 
