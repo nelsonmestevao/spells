@@ -1,21 +1,29 @@
-#!/usr/bin/env nix-shell
-#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/680275f0bb6afce84fbac3e75fc47c5f2272400b.tar.gz
-#! nix-shell -p perl
-#! nix-shell -i sh
-
+#!/bin/sh
 # Rank the authors of a repo by commits or by lines, and show your place.
+#
+#   git rank              by commits
+#   git rank --by-line    by the lines each author wrote last
+#
+# Your name is the one in `git config user.name`. With no name set, it shows
+# the ranking as it is.
+#
+# Needs from your system: git.
+
+me=$(git config user.name)
 
 case ${1:---by-commit} in
   --by-line | --by-lines)
+    # LC_ALL=C: git blame also prints the lines of files that are not text,
+    # and sed stops at those unless it reads plain bytes.
     git ls-files -z |
-      xargs -0n1 git blame -w |
-      perl -n -e '/^.*?\((.*?)\s+[\d]{4}/; print $1,"\n"' |
-      sort -f | uniq -c | sort -n |
-      tac | \nl | grep --color -z "Nelson Estevão"
+      xargs -0n1 git blame -w --line-porcelain |
+      LC_ALL=C sed -n 's/^author //p' |
+      sort | uniq -c | sort -rn |
+      nl | grep --color -z "$me"
     ;;
   --by-commit | --by-commits)
     # HEAD is needed: without a revision, shortlog reads the log from stdin
     # whenever stdin is not a terminal, and prints nothing.
-    git shortlog -n -s --no-merges HEAD | \nl | grep --color -z "Nelson Estevão"
+    git shortlog -n -s --no-merges HEAD | nl | grep --color -z "$me"
     ;;
 esac
