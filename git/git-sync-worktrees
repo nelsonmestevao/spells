@@ -22,29 +22,21 @@ Needs from your system:
 """
 
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-from spellbook import default_branch, failure, log_info, log_warn, parse_args, spin, step, success
+from spellbook import default_branch, failure, log_info, log_warn, parse_args, spin, step, success, worktrees
 
 
 def list_worktrees():
     """
-    Parse `git worktree list` output to get (path, branch) tuples.
+    The (path, branch) of each worktree to sync.
     Skips main/master/develop/dev and bare/detached worktrees.
     """
-    output = $(git worktree list).splitlines()
-    worktrees = []
-    for line in output:
-        # Format: /path/to/worktree  abc1234 [branch-name]
-        match = re.match(r'^(\S+)\s+\S+\s+\[(.+)\]$', line)
-        if not match:
-            continue
-        path, branch = match.group(1), match.group(2)
-        if branch not in {"main", "master", "develop", "dev"}:
-            worktrees.append((path, branch))
-    return worktrees
+    return [
+        (path, branch) for path, branch in worktrees()
+        if branch not in {None, "main", "master", "develop", "dev"}
+    ]
 
 def main(args):
     remote = args["--remote"]
@@ -52,17 +44,17 @@ def main(args):
 
     step(f"Fetching from {remote}", ["git", "fetch", remote])
 
-    worktrees = list_worktrees()
+    to_sync = list_worktrees()
 
-    if not worktrees:
+    if not to_sync:
         log_warn("No worktrees found to sync")
         return
 
-    log_info(f"Found {len(worktrees)} worktree{'s' if len(worktrees) != 1 else ''} ({', '.join(branch for _, branch in worktrees)}) to sync")
+    log_info(f"Found {len(to_sync)} worktree{'s' if len(to_sync) != 1 else ''} ({', '.join(branch for _, branch in to_sync)}) to sync")
 
     original_dir = os.getcwd()
 
-    for path, branch in worktrees:
+    for path, branch in to_sync:
         title = f"Syncing {branch}"
         os.chdir(path)
 
@@ -81,6 +73,6 @@ def main(args):
 
 
 if __name__ == "__main__":
-    main(parse_args(__doc__, __file__, version="0.1.2"))
+    main(parse_args(__doc__, __file__, version="0.1.3"))
 
 # vim: ft=python
