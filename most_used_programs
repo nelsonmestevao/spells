@@ -2,60 +2,43 @@
 #! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/680275f0bb6afce84fbac3e75fc47c5f2272400b.tar.gz
 #! nix-shell -p python313 zsh
 #! nix-shell -i python
-# -*- coding: utf-8 -*-
 """List the 40 programs you run the most, counted from ~/.zsh_history."""
 
-import os, re
+import os
+import subprocess
+from collections import Counter
 
-aliases_file_name = "/tmp/aliases.tmp"
-history_file_name = os.path.expanduser("~") + "/.zsh_history"
 
-os.system(f'zsh -c "source ~/.zshrc; alias > {aliases_file_name}"')
+def first_word(text):
+    """The first word of a line of shell, or None when it has no words."""
+    words = text.split()
+    return words[0] if words else None
 
+
+# zsh lists each alias on a line, like: gs='git status'
+listing = subprocess.run(
+    ["zsh", "-c", "source ~/.zshrc >/dev/null; alias"],
+    stdout=subprocess.PIPE,
+    text=True,
+).stdout
+
+# The program each alias stands for: gs is git.
 aliases = {}
-with open(aliases_file_name) as aliases_file:
-    for line in aliases_file:
-        try:
-            alias, command = line.strip().split("=", 1)
-            aliases[alias] = re.sub("'", "", command.split()[0])
-        except:
-            continue
-            print("error line: ", line)
+for line in listing.splitlines():
+    alias, _, command = line.partition("=")
+    program = first_word(command.replace("'", ""))
+    if program:
+        aliases[alias] = program
 
-statistics = {}
-with open(history_file_name, encoding="utf8", errors='ignore') as history_file:
-    for line in history_file:
-        # print(line)
-        # if only as \n char we should ignore it
-        if len(line) == 1:
-            continue
-        try:
-            trash, command = line.strip().split(";", 1)
-            command = command.split()[0]
-        except:
-            continue
-            print("error line: ", line)
-        if command in aliases:
-            if aliases[command] in statistics:
-                statistics[aliases[command]] += 1
-            else:
-                statistics[aliases[command]] = 1
-        else:
-            if command in statistics:
-                statistics[command] += 1
-            else:
-                statistics[command] = 1
+# A line of the history looks like ": 1700000000:0;git status". The command
+# comes after the first ";".
+counts = Counter()
+with open(os.path.expanduser("~/.zsh_history"), encoding="utf8", errors="ignore") as history:
+    for line in history:
+        program = first_word(line.partition(";")[2])
+        if program:
+            counts[aliases.get(program, program)] += 1
 
-total = 0
-for v in statistics.values():
-    total += v
-
-results = sorted(statistics.items(), key=lambda x: x[1], reverse=True)
-
-n = 1
-for result in results:
-    k, v = result
-    print("{:3}   {:5.2f}% {:5}   {}".format(n, v / total * 100, v, k))
-    if n == 40:
-        break
-    n = n + 1
+total = counts.total()
+for place, (program, count) in enumerate(counts.most_common(40), 1):
+    print(f"{place:3}   {count / total * 100:5.2f}% {count:5}   {program}")
