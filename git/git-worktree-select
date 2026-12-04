@@ -19,36 +19,20 @@ Needs from your system:
 """
 
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-from spellbook import error, parse_args, pick
+from spellbook import error, parse_args, pick, worktrees
 
 
 def main(args):
-    listing = !(git worktree list)
-    if listing.returncode != 0:
-        print(listing.errors.strip(), file=sys.stderr)
-        error("Could not list the worktrees")
+    found = worktrees()
 
-    output = listing.out.strip()
-
-    if not output:
-        error("No worktrees found")
-
-    lines = output.splitlines()
-
-    if len(lines) < 2:
+    if len(found) < 2:
         error("Only one worktree (the main one)")
 
     # Build display lines: "branch  path"
-    entries = []
-    for line in lines:
-        match = re.match(r'^(\S+)\s+\S+\s+\[(.+)\]$', line)
-        if match:
-            path, branch = match.group(1), match.group(2)
-            entries.append(f"{branch}\t{path}")
+    entries = [f"{branch}\t{path}" for path, branch in found if branch]
 
     if not entries:
         error("No worktrees found")
@@ -64,6 +48,6 @@ def main(args):
 
 
 if __name__ == "__main__":
-    main(parse_args(__doc__, __file__, version="0.1.3"))
+    main(parse_args(__doc__, __file__, version="0.1.4"))
 
 # vim: ft=python
