@@ -131,9 +131,10 @@ expect "Syncing feature ✓" in_dir clone git-sync-branches
 expect "second" in_dir clone git log --format=%s -1 origin/feature~1
 
 in_dir clone git switch --quiet main
-in_dir clone git worktree add --quiet ../worktree -b in-worktree
-commit worktree on-worktree
-in_dir worktree git push --quiet --set-upstream origin in-worktree
+# The folder has a space in its name, as a folder may.
+in_dir clone git worktree add --quiet "../work tree" -b in-worktree
+commit "work tree" on-worktree
+in_dir "work tree" git push --quiet --set-upstream origin in-worktree
 commit clone third
 in_dir clone git push --quiet origin main
 

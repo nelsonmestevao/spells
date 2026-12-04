@@ -11,6 +11,7 @@ Usage:
   {program} pick <placeholder> <line>...
   {program} (spin | step) <title> <command>...
   {program} default_branch [<remote>]
+  {program} worktrees
   {program} (-h | --help)
   {program} --version
 
@@ -51,6 +52,9 @@ def main(args):
         print("worked:", spellbook.step(args["<title>"], args["<command>"]))
     elif args["default_branch"]:
         print(spellbook.default_branch(args["<remote>"] or "origin"))
+    elif args["worktrees"]:
+        for path, branch in spellbook.worktrees():
+            print(f"{path}: {branch}")
 
 
 if __name__ == "__main__":
