@@ -2,42 +2,35 @@
 #! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/680275f0bb6afce84fbac3e75fc47c5f2272400b.tar.gz
 #! nix-shell -p python3
 #! nix-shell -i python3
-# -*- coding: utf-8 -*-
 """Sort the files in ~/Downloads into folders by kind: Images, Documents, Music and so on."""
 
-import os, sys
+import os
 
-downloads_folder = os.path.join(os.path.expanduser("~"), "Downloads")
-os.chdir(downloads_folder)
+# Each folder, with the endings of the files that go in it. A file that fits
+# none of them goes to Misc.
+FOLDERS = {
+    "Images": (".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff", ".bmp", ".svg"),
+    "Music": (".mp3", ".wav", ".mpa"),
+    "Scripts": (".hs", ".sh", ".pl", ".py", ".rb", ".jl", ".r", ".js", ".exs"),
+    "Videos": (".mp4", ".avi", ".mov", ".wmv", ".flv"),
+    "Documents": (".pdf", ".xls", ".xlsx", ".doc", ".docx", ".ppt", ".pptx"),
+    "Fonts": (".fnt", ".fon", ".otf", ".ttf"),
+    "Data": (".csv", ".dat", ".xml", ".vcf", ".json"),
+    "Archives": (".zip", ".tar", ".rar", ".7z", ".gz", ".bz2"),
+}
 
 
-def move_file_to(file, destination):
-    if not os.path.isdir(destination):
-        os.makedirs(destination)
-    if os.path.isfile(file):
-        os.rename(file, os.path.join(destination, file))
+def folder_for(name):
+    for folder, endings in FOLDERS.items():
+        if name.lower().endswith(endings):
+            return folder
+    return "Misc"
 
 
-for file in os.listdir(downloads_folder):
-    if file.lower().endswith(
-        (".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff", ".bmp", ".svg")
-    ):
-        move_file_to(file, "Images")
-    elif file.lower().endswith((".mp3", ".wav", ".mpa")):
-        move_file_to(file, "Music")
-    elif file.lower().endswith((".hs", ".sh", ".pl", ".py", ".rb", ".jl", ".r", ".js", ".exs")):
-        move_file_to(file, "Scripts")
-    elif file.lower().endswith((".mp4", ".avi", ".mov", ".wmv", ".flv")):
-        move_file_to(file, "Videos")
-    elif file.lower().endswith(
-        (".pdf", ".xls", ".xlsx", ".doc", ".docx", ".ppt", ".pptx")
-    ):
-        move_file_to(file, "Documents")
-    elif file.lower().endswith((".fnt", ".fon", ".otf", ".ttf")):
-        move_file_to(file, "Fonts")
-    elif file.lower().endswith((".csv", ".dat", ".xml", ".vcf", ".json")):
-        move_file_to(file, "Data")
-    elif file.lower().endswith((".zip", ".tar", ".rar", ".7z", ".gz", ".bz2")):
-        move_file_to(file, "Archives")
-    else:
-        move_file_to(file, "Misc")
+os.chdir(os.path.expanduser("~/Downloads"))
+
+for name in os.listdir("."):
+    if os.path.isfile(name):
+        folder = folder_for(name)
+        os.makedirs(folder, exist_ok=True)
+        os.rename(name, os.path.join(folder, name))
