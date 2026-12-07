@@ -9,6 +9,9 @@
 #
 # Works with GitHub and GitLab. Needs from your system: git, and open or xdg-open.
 
+# shellcheck source=lib/spellbook.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/spellbook.sh"
+
 repo_page=false
 remote=
 
@@ -45,16 +48,7 @@ url=$(sed -E \
   -e 's|^ssh://([^@/]+@)?([^:/]+)(:[0-9]+)?/|https://\2/|' \
   -e 's|^(https?://)[^@/]+@|\1|' <<<"$remote_url")
 
-# The remote's default branch: what its HEAD points at, or main, or master.
-default_branch=$(git symbolic-ref --short "refs/remotes/$remote/HEAD" 2>/dev/null)
-default_branch=${default_branch#"$remote"/}
-if [[ -z $default_branch ]]; then
-  if git show-ref --verify --quiet "refs/remotes/$remote/main"; then
-    default_branch=main
-  else
-    default_branch=master
-  fi
-fi
+default_branch=$(default_branch "$remote")
 
 # On a branch of its own, show what it changes: the compare page.
 if ! $repo_page && [[ -n $branch && $branch != "$default_branch" ]]; then
