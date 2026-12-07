@@ -110,3 +110,44 @@ def default_branch(remote="origin"):
             if !(git show-ref --verify --quiet @(ref)).returncode == 0:
                 return name
     return "main"
+
+def worktrees():
+    """Each worktree of this repo, as (path, branch). The main one comes first.
+
+    branch is None when the worktree has no branch checked out: a bare repo,
+    or a detached HEAD. A worktree whose folder is gone is left out.
+    """
+    listing = !(git worktree list --porcelain)
+    if listing.returncode != 0:
+        print(listing.errors.strip(), file=sys.stderr)
+        error("Could not list the worktrees")
+
+    # git prints a block of lines for each worktree, with an empty line
+    # between the blocks. A line is a name, and most have a value after it:
+    #
+    #   worktree /path/to/the folder
+    #   branch refs/heads/its-branch
+    found = []
+    for block in listing.out.strip().split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if "worktree" not in fields or "prunable" in fields:
+            continue
+        branch = fields.get("branch")
+        found.append((fields["worktree"], branch.removeprefix("refs/heads/") if branch else None))
+    return found
+
+def rebase_and_push(branch, onto):
+    """Rebase the branch that is checked out here onto another, push it, and say how it went.
+
+    branch is only the name to show. A rebase that cannot finish is aborted,
+    so the branch stays as it was.
+    """
+    title = f"Syncing {branch}"
+
+    if not spin(title, ["git", "rebase", onto]):
+        failure(f"Failed to rebase {branch} onto {onto}")
+        step(f"Aborting rebase for {branch}", ["git", "rebase", "--abort"])
+    elif not spin(title, ["git", "push", "--force-with-lease", "--force-if-includes"]):
+        failure(f"Failed to push {branch}")
+    else:
+        success(title)

@@ -135,14 +135,32 @@ expect "Syncing feature ✓" in_dir clone git-sync-branches
 expect "second" in_dir clone git log --format=%s -1 origin/feature~1
 
 in_dir clone git switch --quiet main
-in_dir clone git worktree add --quiet ../worktree -b in-worktree
-commit worktree on-worktree
-in_dir worktree git push --quiet --set-upstream origin in-worktree
+# The folder has a space in its name, as a folder may.
+in_dir clone git worktree add --quiet "../work tree" -b in-worktree
+commit "work tree" on-worktree
+in_dir "work tree" git push --quiet --set-upstream origin in-worktree
 commit clone third
 in_dir clone git push --quiet origin main
 
 expect "Syncing in-worktree ✓" in_dir clone git-sync-worktrees
 expect "third" in_dir clone git log --format=%s -1 origin/in-worktree~1
+
+# A branch and main write the same file in two ways, so the rebase cannot
+# finish. The spell says so, and leaves the branch as it was.
+in_dir clone git switch --quiet --create clash
+echo "from the branch" >clone/story
+in_dir clone git add story
+in_dir clone git commit --quiet --message "the story, from the branch"
+in_dir clone git push --quiet --set-upstream origin clash
+in_dir clone git switch --quiet main
+echo "from main" >clone/story
+in_dir clone git add story
+in_dir clone git commit --quiet --message "the story, from main"
+in_dir clone git push --quiet origin main
+
+expect "Failed to rebase clash onto origin/main ✗" in_dir clone git-sync-branches
+expect "Aborting rebase for clash ✓" in_dir clone git-sync-branches
+expect "from the branch" in_dir clone git show clash:story
 
 # --- git fire ----------------------------------------------------------------
 # It pushes a new branch to every remote, so it gets a remote of its own.

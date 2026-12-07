@@ -57,6 +57,8 @@ copy. A spell then holds only its own logic.
 | `spin` | Run a command behind a gum spinner. |
 | `step` | The same, and then say whether it worked. |
 | `default_branch` | Find the default branch of a git remote. |
+| `worktrees` | List the git worktrees, each with its branch. |
+| `rebase_and_push` | Rebase the current branch onto another and push it, behind a spinner. |
 
 `spl new` writes a spell that imports a few of them. Add or drop names as
 you need:

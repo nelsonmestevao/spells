@@ -108,6 +108,15 @@ bash_default_branch() {
 expect "main" in_dir on-main bash_default_branch
 expect "master" in_dir on-master bash_default_branch
 
+# worktrees lists each worktree with its branch. A folder with a space in its
+# name is still one path, and a worktree with no branch says so.
+in_dir on-main git worktree add --quiet "../with a space" -b side
+in_dir on-main git worktree add --quiet --detach ../detached
+expect "/on-main: main" in_dir on-main "$helper" worktrees
+expect "/with a space: side" in_dir on-main "$helper" worktrees
+expect "/detached: None" in_dir on-main "$helper" worktrees
+expect "Could not list the worktrees" "$helper" worktrees
+
 # A spell that loads the shared helpers must not keep its own copy of one.
 # Copies drift apart, and the copy would win over the import.
 shared=$(sed -n 's/^def \([a-z_]*\)(.*/\1/p' "$SPELLS/lib/spellbook.xsh" | paste -sd '|' -)
