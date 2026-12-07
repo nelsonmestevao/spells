@@ -37,8 +37,9 @@ printf "$lock_line" 1.4.4 >hex-on-master/mix.lock
 expect "https://diff.hex.pm/diff/jason/1.4.1..1.4.4" in_dir hex-on-master hexdiff
 
 # --- git-rank and git-joke ---------------------------------------------------
-# git-rank only prints when the name written in it is among the authors.
+# git-rank shows your place: the line of the name in your git config.
 git init --quiet --initial-branch main rank
+in_dir rank git config user.name "Nelson Estevão"
 for author in "Nelson Estevão" "Nelson Estevão" "Someone Else"; do
   echo "$author" >>rank/file
   in_dir rank git add file
@@ -47,6 +48,9 @@ done
 
 expect "2	Nelson Estevão" in_dir rank git-rank
 expect "2 Nelson Estevão" in_dir rank git-rank --by-line
+# A name that is not among the authors has no place, so nothing is printed.
+in_dir rank git config user.name "Nobody"
+expect "no place" bash -c 'cd rank && [ -z "$(git-rank)" ] && echo "no place"'
 
 # The jokes come from GitHub, which turns a busy network away now and then.
 # Every joke has a space in it, and so does the line the spell prints when
