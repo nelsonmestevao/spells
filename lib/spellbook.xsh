@@ -135,3 +135,19 @@ def worktrees():
         branch = fields.get("branch")
         found.append((fields["worktree"], branch.removeprefix("refs/heads/") if branch else None))
     return found
+
+def rebase_and_push(branch, onto):
+    """Rebase the branch that is checked out here onto another, push it, and say how it went.
+
+    branch is only the name to show. A rebase that cannot finish is aborted,
+    so the branch stays as it was.
+    """
+    title = f"Syncing {branch}"
+
+    if not spin(title, ["git", "rebase", onto]):
+        failure(f"Failed to rebase {branch} onto {onto}")
+        step(f"Aborting rebase for {branch}", ["git", "rebase", "--abort"])
+    elif not spin(title, ["git", "push", "--force-with-lease", "--force-if-includes"]):
+        failure(f"Failed to push {branch}")
+    else:
+        success(title)
