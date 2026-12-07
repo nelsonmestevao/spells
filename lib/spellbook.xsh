@@ -79,10 +79,8 @@ def ask(*gum_args):
 
 def pick(lines, placeholder):
     """Let the user search a list of lines and pick one. Returns that line."""
-    try:
-        return $(echo @("\n".join(lines)) | gum filter --placeholder @(placeholder)).strip()
-    except CalledProcessError as cancelled:
-        sys.exit(cancelled.returncode)
+    # The "--" keeps a line that starts with "-" from being read as an option.
+    return ask("filter", "--placeholder", placeholder, "--", *lines)
 
 def spin(title, argv):
     """Run argv behind a spinner. True when it worked. When it fails, gum shows its output."""
