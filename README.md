@@ -112,6 +112,17 @@ run, just slower.
 - Start fresh: `rm -rf ~/.cache/nix-shell-cache`
 - It also speeds up any other script that starts with `#!/usr/bin/env nix-shell`.
 
+## Checking worktrees, branches, and pull requests
+
+`git worktree-status` shows each checkout's path, changed file count, and
+commits ahead of or behind its cached upstream. `git branch-status` also
+includes branches without a checkout and lists the repository's open pull
+requests with their review and check status.
+
+With an authenticated GitHub CLI, both commands show PRs for `origin` by
+default. Use `--remote=upstream` to check a different GitHub remote,
+`--all-prs` to include closed and merged PRs, or `--no-prs` to work offline.
+
 ## Staying on the latest nixpkgs
 
 ```sh

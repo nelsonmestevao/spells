@@ -16,7 +16,7 @@ source "$(dirname "$0")/lib/checks.sh"
 # above it.
 for spell in cdoc chtml cpdf cxls excoveralls-report firewall fulldoctest \
   hexdiff jpg2jxl pscpu psmem spl git-sync-branches git-sync-worktrees \
-  git-worktree-select; do
+  git-worktree-select git-worktree-status git-branch-status; do
   expect "Usage:" "$spell" --help
   expect "Usage:" first_line "$spell" --nope
 done

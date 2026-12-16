@@ -117,19 +117,16 @@ def worktrees():
     branch is None when the worktree has no branch checked out: a bare repo,
     or a detached HEAD. A worktree whose folder is gone is left out.
     """
-    listing = !(git worktree list --porcelain)
+    listing = !(git worktree list --porcelain -z)
     if listing.returncode != 0:
         print(listing.errors.strip(), file=sys.stderr)
         error("Could not list the worktrees")
 
-    # git prints a block of lines for each worktree, with an empty line
-    # between the blocks. A line is a name, and most have a value after it:
-    #
-    #   worktree /path/to/the folder
-    #   branch refs/heads/its-branch
+    # Git separates fields with NULs and ends each worktree with an empty
+    # field. This preserves paths that contain spaces or newlines.
     found = []
-    for block in listing.out.strip().split("\n\n"):
-        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+    for block in listing.out.split("\0\0"):
+        fields = dict(field.partition(" ")[::2] for field in block.split("\0"))
         if "worktree" not in fields or "prunable" in fields:
             continue
         branch = fields.get("branch")
