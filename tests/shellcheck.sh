@@ -31,6 +31,8 @@ failed=0
 
 # Tracked files, and new ones that are not ignored.
 while IFS= read -r file; do
+  # The Git entry points are links to the sources under lib/git.
+  [[ -L $file ]] && continue
   shell=$(shell_of "$file") || continue
   checks=$((checks + 1))
   # --external-sources: also read the file that a spell or a test sources.

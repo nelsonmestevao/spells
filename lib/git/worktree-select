@@ -1,0 +1,53 @@
+#!/usr/bin/env nix-shell
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/898d20eb25585b8c1943adfe41b3da52a14f4575.tar.gz
+#! nix-shell -p gum python313 python313Packages.xonsh python313Packages.docopt
+#! nix-shell -i xonsh
+"""
+Select a git worktree interactively and print its path.
+
+Usage:
+  {program} [options]
+  {program} (-h | --help)
+  {program} --version
+
+Options:
+  -h --help              Show this screen.
+  -v --version           Show version.
+
+Needs from your system:
+  git.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+from spellbook import error, parse_args, pick, worktrees
+
+
+def main(args):
+    found = worktrees()
+
+    if len(found) < 2:
+        error("Only one worktree (the main one)")
+
+    # Build display lines: "branch  path"
+    entries = [f"{branch}\t{path}" for path, branch in found if branch]
+
+    if not entries:
+        error("No worktrees found")
+
+    selected = pick(entries, "Select worktree...")
+
+    if not selected:
+        sys.exit(1)
+
+    # Extract the path (second column)
+    path = selected.split("\t")[1]
+    print(path)
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="0.1.4"))
+
+# vim: ft=python

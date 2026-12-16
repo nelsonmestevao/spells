@@ -15,8 +15,8 @@ Usage:
   {program} --version
 
 Commands:
-  new       Create a new spell from a template.
-  edit      Open an existing spell in the editor.
+  new       Create a spell from a template. Use git/<subcommand> for a Git spell.
+  edit      Open a spell by name, or pick one from the list.
   list      Show every spell with the line that says what it does.
   bump      Move every spell to the newest nixpkgs-unstable commit,
             or to <revision> (a full commit hash).
@@ -37,13 +37,16 @@ import re
 import sys
 import tempfile
 import urllib.request
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from spellbook import ask, error, failure, log_info, parse_args, success
+from spellbook import ask, error, failure, log_info, parse_args, pick, success
 
 
 # The folder this file is in. Every command works on the spells next to it.
-SPELLS = os.path.dirname(os.path.realpath(__file__))
+SPELLS = Path(__file__).resolve().parent
+GIT_SPELLS = SPELLS / "lib" / "git"
+GIT_COMMANDS = SPELLS / "git"
 
 # Each spell names one nixpkgs commit in its header, like this.
 NIXPKGS = "https://github.com/NixOS/nixpkgs/archive/{revision}.tar.gz"
@@ -71,7 +74,7 @@ import os
 import sys
 
 # The helpers the spells share are in lib/spellbook.xsh. Import the ones you use.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), {library}))
 from spellbook import error, log_info, log_warn, parse_args, success
 
 
@@ -88,60 +91,80 @@ if __name__ == "__main__":
 def pick_spell_name():
     return ask("input", "--placeholder", "Spell name")
 
-def pick_spell_interactively():
-    spells = [f for f in os.listdir(SPELLS) if os.path.isfile(os.path.join(SPELLS, f)) and not f.startswith('.')]
-    spells.sort()
-    return ask("filter", *spells)
-
 def new_spell(name, description):
-    if not name:
-        name = pick_spell_name()
-
+    name = name or pick_spell_name()
     if not name:
         error("No name provided.")
 
-    path = os.path.join(SPELLS, name)
+    alias = None
+    library = "lib"
+    if name.startswith(("git/", "git ")):
+        subcommand = name[4:]
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", subcommand):
+            error("Use git/<subcommand> with a single command name.")
+        path = GIT_SPELLS / subcommand
+        alias = GIT_COMMANDS / f"git-{subcommand}"
+        library = ".."
+    else:
+        path = SPELLS / name
 
-    if os.path.exists(path):
+    if os.path.lexists(path) or (alias and os.path.lexists(alias)):
         error(f"Spell '{name}' already exists.")
 
     if not description:
         description = ask("input", "--placeholder", "Short description of the spell")
 
-    with open(path, 'w') as f:
-        f.write(TEMPLATE.format(description=description or "TODO: describe this spell."))
+    body = TEMPLATE.format(description=description or "TODO: describe this spell.", library=repr(library))
+    try:
+        if alias:
+            GIT_SPELLS.mkdir(parents=True, exist_ok=True)
+            GIT_COMMANDS.mkdir(exist_ok=True)
+        spell = path.open("x")
+        try:
+            with spell:
+                spell.write(body)
+            path.chmod(0o755)
+            if alias:
+                alias.symlink_to(os.path.relpath(path, alias.parent))
+        except OSError:
+            path.unlink()
+            raise
+    except OSError as problem:
+        error(f"Could not create spell '{name}': {problem}")
 
-    os.chmod(path, 0o755)
     success(f"Created spell '{name}'")
-
-    $EDITOR @(path)
+    $EDITOR @(str(path))
 
 def edit_spell(name):
+    available = spells()
     if not name:
-        name = pick_spell_interactively()
-
+        name = pick(available, "Select a spell...")
     if not name:
         error("No spell selected.")
 
-    path = os.path.join(SPELLS, name)
-
-    if not os.path.isfile(path):
+    display_name = "git " + name[4:] if name.startswith("git/") else name
+    path = available.get(display_name, SPELLS / name)
+    if not path.is_file():
         error(f"Spell '{name}' not found.")
 
-    $EDITOR @(path)
+    $EDITOR @(str(path.resolve()))
 
 def spells():
-    """(name as you type it, path) of each spell here and in git/."""
-    found = []
-    for folder, is_git in ((SPELLS, False), (os.path.join(SPELLS, "git"), True)):
-        if not os.path.isdir(folder):
+    """The command users type and the source file to open for each spell."""
+    found = {}
+    folders = (
+        (SPELLS, "", ""),
+        (GIT_COMMANDS, "git-", "git "),
+        (GIT_SPELLS, "", "git "),
+    )
+    for folder, prefix, display_prefix in folders:
+        if not folder.is_dir():
             continue
-        for name in sorted(os.listdir(folder)):
-            path = os.path.join(folder, name)
-            if name.startswith(".") or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        for path in sorted(folder.iterdir()):
+            if path.name.startswith(".") or not path.name.startswith(prefix):
                 continue
-            # git-browse is run as "git browse".
-            found.append((name.replace("git-", "git ", 1) if is_git else name, path))
+            if path.is_file() and os.access(path, os.X_OK):
+                found[display_prefix + path.name.removeprefix(prefix)] = path
     return found
 
 def describe(path):
@@ -169,7 +192,7 @@ def describe(path):
     return ""
 
 def list_spells():
-    described = [(name, describe(path)) for name, path in spells()]
+    described = [(name, describe(path)) for name, path in spells().items()]
     described = [(name, text) for name, text in described if text is not None]
     width = max(len(name) for name, _ in described)
     for name, text in described:
@@ -186,8 +209,8 @@ def newest_revision():
 
 def files_with_a_pin():
     """Every file in the spells folder that names a pinned nixpkgs, new ones included."""
-    found = !(git -C @(SPELLS) grep --files-with-matches --untracked -I "github.com/NixOS/nixpkgs/archive/")
-    return found.out.splitlines()
+    found = !(git -C @(str(SPELLS)) grep -z --files-with-matches --untracked -I "github.com/NixOS/nixpkgs/archive/")
+    return [name for name in found.out.split("\0") if name and not (SPELLS / name).is_symlink()]
 
 def bump(revision):
     revision = revision or newest_revision()
@@ -221,6 +244,7 @@ def headers():
     reads a file, and so does the cache in shims/nix-shell.
     """
     spells_with = {}
+    command_names = {path.resolve(): name for name, path in spells().items()}
     for name in files_with_a_pin():
         try:
             with open(os.path.join(SPELLS, name), encoding="utf-8") as f:
@@ -230,7 +254,7 @@ def headers():
         if not lines or lines[0] != "#!/usr/bin/env nix-shell":
             continue
         header = "\n".join(line for line in lines if re.match("#! *nix-shell ", line))
-        spells_with.setdefault(header, []).append(name)
+        spells_with.setdefault(header, []).append(command_names.get(SPELLS / name, name))
     return spells_with
 
 def some_of(names):
@@ -288,6 +312,6 @@ def main(args):
         warm()
 
 if __name__ == "__main__":
-    main(parse_args(__doc__, __file__, version="0.7.0"))
+    main(parse_args(__doc__, __file__, version="0.8.0"))
 
 # vim: ft=python

@@ -176,7 +176,8 @@ expect_exit 1
 # spl works on the folder it is in, so it gets a folder of its own.
 mkdir own
 cp "$SPELLS/spl" "$SPELLS/cowecho" own/
-cp -R "$SPELLS/lib" own/
+mkdir -p own/lib
+cp "$SPELLS/lib/spellbook.xsh" own/lib/
 git init --quiet own
 
 # The first Esc only leaves the search box. The second one cancels.
