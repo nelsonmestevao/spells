@@ -26,7 +26,7 @@ A spell is one file. Its first lines say everything it needs:
 
 ```sh
 #!/usr/bin/env nix-shell
-#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/680275f0bb6afce84fbac3e75fc47c5f2272400b.tar.gz
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/898d20eb25585b8c1943adfe41b3da52a14f4575.tar.gz
 #! nix-shell -p gum python313 python313Packages.xonsh python313Packages.docopt
 #! nix-shell -i xonsh
 ```
