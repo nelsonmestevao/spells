@@ -3,7 +3,7 @@
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib/spellbook.sh"
 #
-# A spell in git/ goes one folder up first: .../../lib/spellbook.sh
+# A Git spell in lib/git/ sources ../spellbook.sh relative to its resolved path.
 #
 # A helper goes in here once two spells need it. The xonsh spells have a file
 # of their own, lib/spellbook.xsh.

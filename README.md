@@ -79,16 +79,14 @@ processes, and the table of the biggest ones.
 | `to_clipboard` | Copy what comes in to the clipboard, with the tool this system has. |
 | `default_branch` | Find the default branch of a git remote. |
 
-A bash spell loads it with one line (a spell in `git/` goes up one folder
-first):
+A top-level bash spell loads it with one line:
 
 ```bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib/spellbook.sh"
 ```
 
-A spell that loads one of these files needs the `lib` folder next to it. To
-use it on another machine, clone this repo there. Every other spell is still
-one file.
+Clone the repository on another machine to keep spells and their shared
+helpers together.
 
 ## Fast starts
 
@@ -111,6 +109,17 @@ run, just slower.
 - Skip it for one run: `NIX_SHELL_CACHE=off some-spell`
 - Start fresh: `rm -rf ~/.cache/nix-shell-cache`
 - It also speeds up any other script that starts with `#!/usr/bin/env nix-shell`.
+
+## Checking worktrees, branches, and pull requests
+
+`git worktree-status` shows each checkout's path, changed file count, and
+commits ahead of or behind its cached upstream. `git branch-status` also
+includes branches without a checkout and lists the repository's open pull
+requests with their review and check status.
+
+With an authenticated GitHub CLI, both commands show PRs for `origin` by
+default. Use `--remote=upstream` to check a different GitHub remote,
+`--all-prs` to include closed and merged PRs, or `--no-prs` to work offline.
 
 ## Staying on the latest nixpkgs
 
@@ -143,7 +152,19 @@ spl new my-spell
 ```
 
 This makes `my-spell` from a template, with the header above, and opens it in
-your editor. `spl edit` opens an existing spell.
+your editor. Run `spl edit` to pick a spell, or give it a name directly.
+
+Git spells live at `lib/git/<subcommand>`. Git finds them through the
+`git/git-<subcommand>` links on your `PATH`.
+
+```sh
+spl new git/my-command
+git my-command --version
+spl edit git/my-command
+```
+
+`spl new` creates both the source and its link. `spl edit` opens the source,
+and `spl list` shows it as `git my-command`.
 
 A spell starts with one line that says what it does: the first line of its
 docstring, or a comment right under the header. `spl list` shows every spell

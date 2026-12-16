@@ -162,6 +162,64 @@ expect "Failed to rebase clash onto origin/main ✗" in_dir clone git-sync-branc
 expect "Aborting rebase for clash ✓" in_dir clone git-sync-branches
 expect "from the branch" in_dir clone git show clash:story
 
+# --- git worktree-status and git branch-status --------------------------------
+git init --quiet --initial-branch main status-repo
+commit status-repo '? old name'
+in_dir status-repo git branch local-only
+in_dir status-repo git remote add origin https://github.com/acme/project.git
+in_dir status-repo git remote add fork git@github.com:someone/project.git
+in_dir status-repo git worktree add --quiet -b topic "../status worktree"
+commit "status worktree" local-commit
+commit status-repo remote-commit
+in_dir status-repo git update-ref refs/remotes/origin/topic HEAD
+in_dir status-repo git update-ref refs/remotes/fork/topic HEAD
+in_dir status-repo git branch --set-upstream-to origin/topic topic >/dev/null
+in_dir "status worktree" git mv '? old name' renamed
+touch "status worktree/untracked"
+detached=$'detached\nworktree'
+in_dir status-repo git worktree add --quiet --detach "../$detached"
+
+# Stand in for a paginated GitHub response without credentials or network.
+mkdir pretend-gh
+cat >pretend-gh/gh <<'SH'
+#!/bin/sh
+if [ "${FAIL_GH:-}" ]; then
+  echo 'GitHub unavailable' >&2
+  exit 1
+fi
+case " $* " in
+  *" --paginate --slurp "*" owner=acme -f name=project "*) ;;
+  *) exit 1 ;;
+esac
+cat <<'JSON'
+[
+  {"data":{"repository":{"pullRequests":{"nodes":[
+    {"number":12,"title":"Local topic","headRefName":"topic","baseRefName":"main","state":"OPEN","isDraft":true,"headRepository":{"nameWithOwner":"acme/project"},"reviewDecision":null,"commits":{"nodes":[]}}
+  ]}}}},
+  {"data":{"repository":{"pullRequests":{"nodes":[
+    {"number":13,"title":"Forked topic","headRefName":"topic","baseRefName":"main","state":"OPEN","isDraft":false,"headRepository":{"nameWithOwner":"someone/project"},"reviewDecision":"CHANGES_REQUESTED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}},
+    {"number":14,"title":"PR without a local ref","headRefName":"github-only","baseRefName":"main","state":"OPEN","isDraft":false,"headRepository":{"nameWithOwner":"someone/project"},"reviewDecision":null,"commits":{"nodes":[]}}
+  ]}}}}
+]
+JSON
+SH
+chmod +x pretend-gh/gh
+
+status_report() {
+  PATH=$TMP/pretend-gh:$PATH in_dir status-repo "$@" 2>&1 | awk '{$1=$1; print}'
+}
+
+expect "topic 2 origin/topic ahead 1, behind 1 #12 draft" status_report git-worktree-status
+expect "status worktree" status_report git-worktree-status
+expect 'detached\nworktree' status_report git-worktree-status
+expect "local-only — — no upstream" status_report git-branch-status
+expect "fork/topic — — — #13 open" status_report git-branch-status
+expect "#13 someone/project:topic main open changes requested failure Forked topic" status_report git-branch-status
+expect "#14 someone/project:github-only main open — — PR without a local ref" status_report git-branch-status
+expect "topic 2 origin/topic ahead 1, behind 1 —" status_report git-worktree-status --no-prs
+FAIL_GH=1 expect "Could not load pull requests for acme/project." status_report git-branch-status
+FAIL_GH=1 expect "topic 2 origin/topic ahead 1, behind 1 —" status_report git-branch-status
+
 # --- git fire ----------------------------------------------------------------
 # It pushes a new branch to every remote, so it gets a remote of its own.
 expect "Usage: git fire" git-fire --help

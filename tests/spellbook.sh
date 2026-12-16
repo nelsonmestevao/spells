@@ -16,7 +16,7 @@ source "$(dirname "$0")/lib/checks.sh"
 # above it.
 for spell in cdoc chtml cpdf cxls excoveralls-report firewall fulldoctest \
   hexdiff jpg2jxl pscpu psmem spl git-sync-branches git-sync-worktrees \
-  git-worktree-select; do
+  git-worktree-select git-worktree-status git-branch-status; do
   expect "Usage:" "$spell" --help
   expect "Usage:" first_line "$spell" --nope
 done
@@ -29,7 +29,8 @@ expect $'Usage:\n  hexdiff [<base>]' hexdiff --help
 # A new spell loads the shared helpers from the lib folder next to it.
 mkdir own
 cp "$SPELLS/spl" "$SPELLS/cowecho" own/
-cp -R "$SPELLS/lib" own/
+mkdir -p own/lib
+cp "$SPELLS/lib/spellbook.xsh" own/lib/
 git init --quiet own
 pinned=$(grep -oE '[0-9a-f]{40}' own/cowecho)
 
@@ -38,12 +39,22 @@ expect "Say hello." own/demo --help
 expect "demo v0.1.0" own/demo --version
 expect "Usage:" first_line own/demo --nope
 
-# `spl list` shows each spell with the line that says what it does. A spell in
-# git/ is listed the way you run it.
-mkdir own/git
-cp "$SPELLS/git/git-browse" own/git/
-expect "demo        Say hello." own/spl list
-expect "git browse  Open this repo in the browser." own/spl list
+# A Git spell has one implementation and a link that Git can run.
+expect "Created spell 'git/demo'" env EDITOR=true own/spl new git/demo --description "A Git spell."
+expect "../lib/git/demo" readlink own/git/git-demo
+run_git_demo() { PATH="$PWD/own/git:$PATH" git demo "$@"; }
+expect "git-demo v0.1.0" run_git_demo --version
+expect "A Git spell." own/git/git-demo --help
+expect "git-demo v0.1.0" own/lib/git/demo --version
+expect "/lib/git/demo" env EDITOR=echo own/spl edit git/demo
+expect "/lib/git/demo" env EDITOR=echo own/spl edit "git demo"
+expect "/lib/git/demo" env EDITOR=echo own/spl edit git/git-demo
+expect "Spell 'git/demo' already exists." env EDITOR=true own/spl new git/demo --description "Another spell."
+
+# Both the source and the link are present, and the command is listed once.
+git_demo_count() { own/spl list | grep -c '^git demo '; }
+expect "1" git_demo_count
+expect "git demo  A Git spell." own/spl list
 
 # Every spell says what it does. `spl list` prints a bare name for one that
 # does not.
@@ -58,9 +69,10 @@ expect "is not a full commit hash" own/spl bump abc123
 
 # This comes last: after it, the copy of spl names a commit that does not exist.
 made_up=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-expect "3 files now use nixpkgs $made_up" own/spl bump "$made_up"
+expect "4 files now use nixpkgs $made_up" own/spl bump "$made_up"
 expect "$made_up" sed -n 2p own/cowecho
 expect "$made_up" sed -n 2p own/demo
+expect "$made_up" sed -n 2p own/lib/git/demo
 
 # --- the shared helpers (lib/spellbook.xsh) ----------------------------------
 # A small spell in tests/fixtures calls one helper at a time.
@@ -121,7 +133,7 @@ expect "Could not list the worktrees" "$helper" worktrees
 # Copies drift apart, and the copy would win over the import.
 shared=$(sed -n 's/^def \([a-z_]*\)(.*/\1/p' "$SPELLS/lib/spellbook.xsh" | paste -sd '|' -)
 own_copies() {
-  grep -IlE '^from spellbook import' "$SPELLS"/* "$SPELLS"/git/* 2>/dev/null |
+  grep -IlE '^from spellbook import' "$SPELLS"/* "$SPELLS"/lib/git/* 2>/dev/null |
     while read -r spell; do grep -HnE "^def ($shared)\\(" "$spell"; done | grep . || echo "no copies"
 }
 expect "no copies" own_copies
@@ -129,7 +141,7 @@ expect "no copies" own_copies
 # The same goes for a bash spell that loads lib/spellbook.sh.
 shared_in_bash=$(sed -n 's/^\([a-z_]*\)() {$/\1/p' "$SPELLS/lib/spellbook.sh" | paste -sd '|' -)
 own_bash_copies() {
-  grep -IlE '^source .*lib/spellbook\.sh' "$SPELLS"/* "$SPELLS"/git/* 2>/dev/null |
+  grep -IlE '^source .*lib/spellbook\.sh' "$SPELLS"/* "$SPELLS"/lib/git/* 2>/dev/null |
     while read -r spell; do grep -HnE "^(function )?($shared_in_bash)\\(\\)" "$spell"; done | grep . || echo "no copies"
 }
 expect "no copies" own_bash_copies

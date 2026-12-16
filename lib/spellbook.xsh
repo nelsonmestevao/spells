@@ -6,13 +6,14 @@ A spell loads the ones it uses with two lines near its top:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
     from spellbook import error, success, parse_args
 
-A spell in a subfolder, such as git/, puts ".." before "lib".
+A Git spell in lib/git/ adds the parent of its resolved directory.
 
 The prompt helpers run gum, and parse_args needs docopt. Both come from the
 nix-shell header of the spell.
 """
 
 from docopt import docopt, DocoptExit
+from pathlib import Path
 from subprocess import CalledProcessError
 
 import os
@@ -58,7 +59,10 @@ def parse_args(doc, file, version, argv=None):
     """
     try:
         # Only the name, as you type it, not the path to the file.
+        source = Path(file).resolve()
         program = os.path.basename(file)
+        if source.parent.name == "git" and source.parent.parent.name == "lib":
+            program = f"git-{source.name}"
         return docopt(doc.format(program=program), argv=argv, version=f"{program} v{version}")
     except DocoptExit as wrong_usage:
         # xonsh takes docopt's exit for a crash and prints a traceback hint
@@ -117,19 +121,16 @@ def worktrees():
     branch is None when the worktree has no branch checked out: a bare repo,
     or a detached HEAD. A worktree whose folder is gone is left out.
     """
-    listing = !(git worktree list --porcelain)
+    listing = !(git worktree list --porcelain -z)
     if listing.returncode != 0:
         print(listing.errors.strip(), file=sys.stderr)
         error("Could not list the worktrees")
 
-    # git prints a block of lines for each worktree, with an empty line
-    # between the blocks. A line is a name, and most have a value after it:
-    #
-    #   worktree /path/to/the folder
-    #   branch refs/heads/its-branch
+    # Git separates fields with NULs and ends each worktree with an empty
+    # field. This preserves paths that contain spaces or newlines.
     found = []
-    for block in listing.out.strip().split("\n\n"):
-        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+    for block in listing.out.split("\0\0"):
+        fields = dict(field.partition(" ")[::2] for field in block.split("\0"))
         if "worktree" not in fields or "prunable" in fields:
             continue
         branch = fields.get("branch")
