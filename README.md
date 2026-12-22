@@ -68,8 +68,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "li
 from spellbook import error, log_info, log_warn, parse_args, success
 ```
 
-`lib/processes.xsh` holds what `pscpu` and `psmem` share: the list of running
-processes, and the table of the biggest ones.
+`lib/processes.xsh` holds what `pscpu`, `psmem` and `psdisk` share: the list
+of running processes, and the table of the biggest ones.
 
 `lib/spellbook.sh` does the same job for the bash spells:
 

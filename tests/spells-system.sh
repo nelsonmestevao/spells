@@ -69,6 +69,27 @@ expect "-n takes a number" pscpu -n many
 kill "$busy" "$heavy" 2>/dev/null
 wait "$busy" "$heavy" 2>/dev/null
 
+# --- psdisk ------------------------------------------------------------------
+# A program that writes a 1 MB file over and over, under a name of its own.
+# The file never grows past 1 MB.
+ln -s "$(command -v awk)" writer-for-the-test
+./writer-for-the-test 'BEGIN { line = sprintf("%01000000d", 0); while (1) { printf "%s", line > "written"; close("written") } }' &
+writer=$!
+sleep 1
+
+expect "READ       WRITE  PROCS  APP" psdisk
+expect "USER" psdisk --processes -n 3
+expect "-n takes a number" psdisk -n many
+# Linux counts a write when it happens. macOS counts it only when the file
+# reaches the disk, and this file is cut short before it does.
+if [[ $(uname) == Linux ]]; then
+  expect "writer-for-the-test" psdisk -n 5
+  expect "writer-for-the-test" psdisk --processes -n 5
+fi
+
+kill "$writer" 2>/dev/null
+wait "$writer" 2>/dev/null
+
 # --- clip --------------------------------------------------------------------
 # It copies what comes in. With nothing coming in, it prints the clipboard.
 echo "from a pipe" | with_stand_ins clip

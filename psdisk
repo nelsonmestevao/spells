@@ -1,0 +1,47 @@
+#!/usr/bin/env nix-shell
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz
+#! nix-shell -p python313 python313Packages.xonsh python313Packages.docopt
+#! nix-shell -i xonsh
+"""
+Show which apps read and write the most to disk right now.
+
+It watches for one second. All processes of one app are added up, so a
+browser with thirty helpers shows as one line. Apps that touched no disk
+are left out.
+
+It sees only your own processes. Run it as root to see every process.
+
+Usage:
+  {program} [-n <count>] [--processes]
+  {program} (-h | --help)
+  {program} --version
+
+Options:
+  -n <count>             How many lines to show [default: 10].
+  -p --processes         One line per process, with its PID.
+  -h --help              Show this screen.
+  -v --version           Show version.
+
+Needs from your system:
+  ps.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from spellbook import error, parse_args
+from processes import print_top
+
+
+def main(args):
+    if not args["-n"].isdigit():
+        error(f"-n takes a number, not '{args['-n']}'")
+
+    print_top("disk", int(args["-n"]), args["--processes"])
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="0.1.0"))
+
+# vim: ft=python
