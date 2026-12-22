@@ -1,5 +1,5 @@
 #!/usr/bin/env nix-shell
-#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/898d20eb25585b8c1943adfe41b3da52a14f4575.tar.gz
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz
 #! nix-shell -p python313 python313Packages.xonsh python313Packages.docopt python313Packages.python-calamine python313Packages.tabulate
 #! nix-shell -i xonsh
 """
