@@ -90,6 +90,31 @@ fi
 kill "$writer" 2>/dev/null
 wait "$writer" 2>/dev/null
 
+# --- diskspace ---------------------------------------------------------------
+# It measures the apps in your home folder, so it gets a pretend home with one
+# app in it: its data and its cache on Linux, its .app and its cache on macOS.
+# nix keeps its download cache, or it would fetch nixpkgs again.
+mkdir -p home/.config/made-for-the-test home/.cache/made-for-the-test \
+  home/Applications/made-for-the-test.app/Contents home/Library/Caches/test.made-for-the-test
+head -c 300000 /dev/zero >home/.config/made-for-the-test/data
+head -c 300000 /dev/zero >home/Library/Caches/test.made-for-the-test/cache
+cat >home/Applications/made-for-the-test.app/Contents/Info.plist <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>test.made-for-the-test</string>
+</dict></plist>
+PLIST
+nix_cache=${XDG_CACHE_HOME:-$HOME/.cache}
+in_pretend_home() {
+  XDG_CACHE_HOME=$nix_cache HOME=$TMP/home "$@"
+}
+
+expect "DISK" diskspace disks
+expect "% " diskspace disks
+expect "made-for-the-test" in_pretend_home diskspace apps
+expect "PROGRAM" in_pretend_home diskspace
+expect "-n takes a number" diskspace apps -n many
+
 # --- clip --------------------------------------------------------------------
 # It copies what comes in. With nothing coming in, it prints the clipboard.
 echo "from a pipe" | with_stand_ins clip

@@ -14,7 +14,7 @@ source "$(dirname "$0")/lib/checks.sh"
 # --- every xonsh spell shows its help ---------------------------------------
 # A wrong option must print the usage first, with no xonsh traceback hint
 # above it.
-for spell in cdoc chtml cpdf cxls excoveralls-report firewall fulldoctest \
+for spell in cdoc chtml cpdf cxls diskspace excoveralls-report firewall fulldoctest \
   hexdiff jpg2jxl pscpu psdisk psmem spl git-sync-branches git-sync-worktrees \
   git-worktree-select; do
   expect "Usage:" "$spell" --help

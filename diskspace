@@ -1,0 +1,260 @@
+#!/usr/bin/env nix-shell
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz
+#! nix-shell -p gum python313 python313Packages.xonsh python313Packages.docopt python313Packages.psutil
+#! nix-shell -i xonsh
+"""
+Show how full each disk is, and which apps take the most space.
+
+With no command, it shows both.
+
+An app's space has three parts:
+  PROGRAM   the app itself. On macOS, its .app. On Linux, its packages in
+            the nix store, or its flatpak.
+  DATA      what it keeps in your home folder: ~/.config, ~/.local and its
+            own dot folder on Linux, ~/Library on macOS.
+  CACHE     what it keeps in ~/.cache, or ~/Library/Caches on macOS.
+
+On Linux, an app is any folder in those places, named after the app.
+On macOS, an app is any .app in /Applications or ~/Applications.
+
+Usage:
+  {program} [-n <count>]
+  {program} disks
+  {program} apps [-n <count>]
+  {program} (-h | --help)
+  {program} --version
+
+Commands:
+  disks                  Each disk: its size, and how much is used and free.
+  apps                   The apps that take the most space.
+
+Options:
+  -n <count>             How many apps to show [default: 15].
+  -h --help              Show this screen.
+  -v --version           Show version.
+
+Needs from your system:
+  nix-store, on Linux, for the size of programs in the nix store.
+"""
+
+import os
+import plistlib
+import re
+import shutil
+import sys
+
+import psutil
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from spellbook import error, parse_args
+
+HOME = os.path.expanduser("~")
+PARTS = ("program", "data", "cache")
+
+
+def size(count, unit=1):
+    """'512 MB', '12.3 GB'. count is in units of unit bytes."""
+    amount = count * unit
+    for name in ("B", "KB", "MB"):
+        if amount < 1000:
+            return f"{amount:.0f} {name}"
+        amount /= 1024
+    for name in ("GB", "TB"):
+        if amount < 1000:
+            return f"{amount:.1f} {name}"
+        amount /= 1024
+    return f"{amount:.1f} PB"
+
+
+# --- Disks -------------------------------------------------------------------
+
+def disks():
+    """Each disk once, as (where it is mounted, total bytes, free bytes).
+
+    One disk can be mounted in several places: on NixOS, the disk of / is
+    also /nix/store. On macOS, the volumes of one APFS container (/,
+    /System/Volumes/Data and more) share its space. Each shows once, at its
+    shortest mount point.
+    """
+    mounts = {}
+    for part in psutil.disk_partitions():
+        if part.device.startswith("/dev/loop"):
+            continue  # snaps and other disk images, always full
+        container = re.match(r"/dev/disk\d+", part.device)
+        mounts.setdefault(container.group(0) if container else part.device, []).append(part.mountpoint)
+
+    found = []
+    for places in mounts.values():
+        place = min(places, key=len)
+        try:
+            usage = psutil.disk_usage(place)
+        except OSError:
+            continue  # a disk you may not look at
+        found.append((place, usage.total, usage.free))
+    return sorted(found)
+
+def print_disks():
+    print(f"{'SIZE':>8}  {'USED':>8}  {'FREE':>8}  {'USE':>4}  {'':10}  DISK")
+    for place, total, free in disks():
+        # Used is what you cannot use: on Linux, that includes the space kept
+        # for root. On macOS, it is the whole APFS container.
+        used = total - free
+        share = used / total if total else 0
+        bar = "█" * round(share * 10) + "░" * (10 - round(share * 10))
+        print(f"{size(total):>8}  {size(used):>8}  {size(free):>8}  {share:>4.0%}  {bar}  {place}")
+
+
+# --- Apps --------------------------------------------------------------------
+
+def folders_in(place):
+    """The folders in place, by lower-case name. None at all, when place is not there."""
+    try:
+        entries = os.scandir(place)
+    except OSError:
+        return {}
+    return {
+        entry.name.lower(): entry.path
+        for entry in entries
+        if entry.is_dir(follow_symlinks=False)
+    }
+
+def apps_on_macos():
+    """Each .app, with the paths of its program, its data and its cache."""
+    library = os.path.join(HOME, "Library")
+    data_places = [folders_in(os.path.join(library, place)) for place in
+                   ("Application Support", "Containers", "Saved Application State",
+                    "HTTPStorages", "WebKit", "Logs")]
+    groups = folders_in(os.path.join(library, "Group Containers"))
+    caches = folders_in(os.path.join(library, "Caches"))
+
+    bundles = []
+    for top in ("/Applications", os.path.join(HOME, "Applications")):
+        for entry in folders_in(top).values():
+            if entry.endswith(".app"):
+                bundles.append(entry)
+            else:
+                # A folder of apps, such as /Applications/Utilities
+                bundles += [inside for inside in folders_in(entry).values() if inside.endswith(".app")]
+
+    apps = {}
+    for bundle in bundles:
+        name = os.path.basename(bundle).removesuffix(".app")
+        try:
+            with open(os.path.join(bundle, "Contents", "Info.plist"), "rb") as info:
+                bundle_id = plistlib.load(info).get("CFBundleIdentifier", "")
+        except (OSError, plistlib.InvalidFileException):
+            bundle_id = ""
+        # Its folders in ~/Library are named after the app, or after its id.
+        names = {name.lower(), bundle_id.lower(), f"{bundle_id.lower()}.savedstate"} - {"", ".savedstate"}
+
+        app = apps.setdefault(name, {part: [] for part in PARTS})
+        app["program"].append(bundle)
+        app["data"] += [place[n] for place in data_places for n in names if n in place]
+        if bundle_id:
+            app["data"] += [path for group, path in groups.items() if bundle_id.lower() in group]
+        app["cache"] += [caches[n] for n in names if n in caches]
+    return apps
+
+def nix_packages_of(name):
+    """Linux: the nix store paths of the command name, and of what it needs under the same name.
+
+    firefox is a small wrapper, and firefox-unwrapped holds the browser.
+    """
+    command = shutil.which(name)
+    if not command or not shutil.which("nix-store"):
+        return []
+    real = os.path.realpath(command)
+    if not real.startswith("/nix/store/"):
+        return []
+    package = "/".join(real.split("/")[:4])
+    closure = !(nix-store --query --requisites @(package))
+    if closure.returncode != 0:
+        return [package]
+    # A store path is /nix/store/<hash>-<name>-<version>.
+    return [path for path in closure.out.split()
+            if path.split("-", 1)[-1].lower().startswith(name.lower())]
+
+def apps_on_linux():
+    """Each app, named after its folders, with the paths of its program, its data and its cache."""
+    apps = {}
+
+    def add(name, part, path):
+        key = name.lower().lstrip(".")
+        if key:
+            app = apps.setdefault(key, {"name": name.lstrip("."), **{p: [] for p in PARTS}})
+            app[part].append(path)
+
+    # Folders of the home folder that hold other apps' folders, not one app's.
+    shared = {".cache", ".config", ".local", ".var", ".nix-defexpr", ".nix-profile"}
+    for name, path in folders_in(HOME).items():
+        if name.startswith(".") and name not in shared:
+            add(os.path.basename(path), "data", path)
+    for place in (".config", ".local/share", ".local/state"):
+        for path in folders_in(os.path.join(HOME, place)).values():
+            if os.path.basename(path) != "flatpak":  # counted below, as programs
+                add(os.path.basename(path), "data", path)
+    for path in folders_in(os.path.join(HOME, ".cache")).values():
+        add(os.path.basename(path), "cache", path)
+
+    # Flatpak apps keep their data in ~/.var/app/<id> and their program in
+    # one of two flatpak folders.
+    for path in folders_in(os.path.join(HOME, ".var", "app")).values():
+        add(os.path.basename(path), "data", path)
+    for top in ("/var/lib/flatpak/app", os.path.join(HOME, ".local/share/flatpak/app")):
+        for path in folders_in(top).values():
+            add(os.path.basename(path), "program", path)
+
+    for app in apps.values():
+        app["program"] += nix_packages_of(app["name"])
+    return {app.pop("name"): app for app in apps.values()}
+
+def kilobytes_of(paths):
+    """The space each path takes on disk, in KB. One du for all, behind a spinner."""
+    if not paths:
+        return {}
+    # du still counts what it can read, and names what it cannot on stderr.
+    listing = $(gum spin --title "Measuring the apps..." --show-output -- du -sk @(paths) e>/dev/null)
+    found = {}
+    for line in listing.splitlines():
+        kilobytes, _, path = line.partition("\t")
+        if kilobytes.isdigit():
+            found[path] = int(kilobytes)
+    return found
+
+def print_apps(count):
+    apps = apps_on_macos() if sys.platform == "darwin" else apps_on_linux()
+    measured = kilobytes_of(sorted({path for app in apps.values() for part in PARTS for path in app[part]}))
+
+    rows = []
+    for name, app in apps.items():
+        row = {"app": name}
+        for part in PARTS:
+            row[part] = sum(measured.get(path, 0) for path in app[part]) if app[part] else None
+        row["total"] = sum(row[part] or 0 for part in PARTS)
+        rows.append(row)
+    rows.sort(key=lambda row: row["total"], reverse=True)
+
+    def shown(kilobytes):
+        return "-" if kilobytes is None else size(kilobytes, 1024)
+
+    print(f"{'TOTAL':>8}  {'PROGRAM':>8}  {'DATA':>8}  {'CACHE':>8}  APP")
+    for row in rows[:count]:
+        print(f"{shown(row['total']):>8}  " + "  ".join(f"{shown(row[part]):>8}" for part in PARTS) + f"  {row['app']}")
+
+
+def main(args):
+    if not args["-n"].isdigit():
+        error(f"-n takes a number, not '{args['-n']}'")
+
+    if not args["apps"]:
+        print_disks()
+    if not args["disks"]:
+        if not args["apps"]:
+            print()
+        print_apps(int(args["-n"]))
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="0.1.0"))
+
+# vim: ft=python
