@@ -39,6 +39,15 @@ PATTERN = re.compile(
 
 BT = "`"
 
+# Each bucket: its label, its key, and its color in the terminal.
+BUCKETS = [
+    ("100%", "full", GREEN),
+    ("80-99%", "high", GREEN),
+    ("50-79%", "medium", YELLOW),
+    ("1-49%", "low", RED),
+    ("0%", "none", RED),
+]
+
 
 def parse_html(path):
     """Extract (filepath, coverage_pct) pairs from excoveralls HTML."""
@@ -64,6 +73,14 @@ def bucket(results):
         "high": [(f, p) for f, p in results if 80 <= p < 100],
         "full": [(f, p) for f, p in results if p == 100.0],
     }
+
+
+def level_of(pct):
+    return "none" if pct == 0.0 else "low" if pct < 50 else "medium" if pct < 80 else "high"
+
+
+def average(results):
+    return sum(p for _, p in results) / len(results)
 
 
 def app_folder(results):
@@ -105,7 +122,7 @@ def group_by_module(results):
 def generate_markdown(results, buckets, groups, source_path):
     """Build the markdown report as a string."""
     total = len(results)
-    avg = sum(p for _, p in results) / total
+    avg = average(results)
 
     lines = []
     lines.append("# Coverage Report")
@@ -120,7 +137,7 @@ def generate_markdown(results, buckets, groups, source_path):
     lines.append("|--------|-------|")
     lines.append(f"| Total files | {total} |")
     lines.append(f"| Average coverage | {avg:.1f}% |")
-    for label, key in [("100%", "full"), ("80-99%", "high"), ("50-79%", "medium"), ("1-49%", "low"), ("0%", "none")]:
+    for label, key, _ in BUCKETS:
         count = len(buckets[key])
         lines.append(f"| Files at {label} | {count} ({count * 100 // total}%) |")
     lines.append("")
@@ -133,7 +150,7 @@ def generate_markdown(results, buckets, groups, source_path):
 
     group_stats = []
     for group, files in sorted(groups.items()):
-        gavg = sum(p for _, p in files) / len(files)
+        gavg = average(files)
         gmin = min(p for _, p in files)
         gmax = max(p for _, p in files)
         group_stats.append((group, len(files), gavg, gmin, gmax))
@@ -149,23 +166,15 @@ def generate_markdown(results, buckets, groups, source_path):
         lines.append(f"- {BT}{f}{BT}")
     lines.append("")
 
-    # Low coverage
-    lines.append("## Files with Low Coverage (1-49%)")
-    lines.append("")
-    lines.append("| File | Coverage |")
-    lines.append("|------|----------|")
-    for f, p in sorted(buckets["low"], key=lambda x: x[1]):
-        lines.append(f"| {BT}{f}{BT} | {p:.1f}% |")
-    lines.append("")
-
-    # Medium coverage
-    lines.append("## Files with Medium Coverage (50-79%)")
-    lines.append("")
-    lines.append("| File | Coverage |")
-    lines.append("|------|----------|")
-    for f, p in sorted(buckets["medium"], key=lambda x: x[1]):
-        lines.append(f"| {BT}{f}{BT} | {p:.1f}% |")
-    lines.append("")
+    # Low and medium coverage
+    for title, key in [("Low Coverage (1-49%)", "low"), ("Medium Coverage (50-79%)", "medium")]:
+        lines.append(f"## Files with {title}")
+        lines.append("")
+        lines.append("| File | Coverage |")
+        lines.append("|------|----------|")
+        for f, p in sorted(buckets[key], key=lambda x: x[1]):
+            lines.append(f"| {BT}{f}{BT} | {p:.1f}% |")
+        lines.append("")
 
     # Full listing
     lines.append("## All Files (sorted by coverage, ascending)")
@@ -173,8 +182,7 @@ def generate_markdown(results, buckets, groups, source_path):
     lines.append("| File | Coverage | Level |")
     lines.append("|------|----------|-------|")
     for f, p in sorted(results, key=lambda x: x[1]):
-        level = "none" if p == 0.0 else "low" if p < 50 else "medium" if p < 80 else "high"
-        lines.append(f"| {BT}{f}{BT} | {p:.1f}% | {level} |")
+        lines.append(f"| {BT}{f}{BT} | {p:.1f}% | {level_of(p)} |")
 
     return "\n".join(lines) + "\n"
 
@@ -183,8 +191,7 @@ def generate_csv(results):
     """Build the CSV report as a string."""
     lines = ["file,coverage_pct,level"]
     for f, p in sorted(results, key=lambda x: x[1]):
-        level = "none" if p == 0.0 else "low" if p < 50 else "medium" if p < 80 else "high"
-        lines.append(f"{f},{p},{level}")
+        lines.append(f"{f},{p},{level_of(p)}")
     return "\n".join(lines) + "\n"
 
 
@@ -205,7 +212,7 @@ def main(args):
     groups = group_by_module(results)
 
     total = len(results)
-    avg = sum(p for _, p in results) / total
+    avg = average(results)
 
     md_report = generate_markdown(results, buckets, groups, html_file)
     csv_report = generate_csv(results)
@@ -223,7 +230,7 @@ def main(args):
     header = f"  {'Bucket':<12}  {'Files':>5}  {'Share':>6}"
     print(f"{BLUE}{header}{RESET}")
     print(f"  {'─' * 12}  {'─' * 5}  {'─' * 6}")
-    for label, key, color in [("100%", "full", GREEN), ("80-99%", "high", GREEN), ("50-79%", "medium", YELLOW), ("1-49%", "low", RED), ("0%", "none", RED)]:
+    for label, key, color in BUCKETS:
         count = len(buckets[key])
         share = f"{count * 100 // total}%"
         print(f"  {color}{label:<12}{RESET}  {count:>5}  {share:>6}")
