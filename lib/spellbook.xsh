@@ -115,6 +115,9 @@ def step(title, argv):
 
 # --- git ---------------------------------------------------------------------
 
+# The branches that others start from. The sync spells leave them alone.
+PRINCIPAL_BRANCHES = {"main", "master", "develop", "dev"}
+
 def default_branch(remote="origin"):
     """The default branch of the remote: what its HEAD points at, or main, or master."""
     head = !(git symbolic-ref --short @(f"refs/remotes/{remote}/HEAD"))

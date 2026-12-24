@@ -25,7 +25,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-from spellbook import default_branch, log_info, log_warn, parse_args, rebase_and_push, step, worktrees
+from spellbook import PRINCIPAL_BRANCHES, default_branch, log_info, log_warn, parse_args, rebase_and_push, step, worktrees
 
 
 def list_worktrees():
@@ -35,7 +35,7 @@ def list_worktrees():
     """
     return [
         (path, branch) for path, branch in worktrees()
-        if branch not in {None, "main", "master", "develop", "dev"}
+        if branch and branch not in PRINCIPAL_BRANCHES
     ]
 
 def main(args):

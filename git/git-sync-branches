@@ -25,7 +25,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-from spellbook import default_branch, failure, log_info, log_warn, parse_args, rebase_and_push, spin, step, worktrees
+from spellbook import (
+    PRINCIPAL_BRANCHES, default_branch, failure, log_info, log_warn, parse_args, rebase_and_push, spin, step, worktrees,
+)
 
 
 def list_branches():
@@ -33,9 +35,8 @@ def list_branches():
     List local branches, excluding principal and worktree branches.
     """
     worktree_branches = {branch for _, branch in worktrees()}
-    principal = {"main", "master", "develop", "dev"}
     branches = $(git for-each-ref '--format=%(refname:short)' refs/heads).splitlines()
-    return [b for b in branches if b not in principal and b not in worktree_branches]
+    return [b for b in branches if b not in PRINCIPAL_BRANCHES and b not in worktree_branches]
 
 def main(args):
     remote = args["--remote"]
