@@ -52,13 +52,9 @@ def main(args):
 
     log_info(f"Found {len(to_sync)} worktree{'s' if len(to_sync) != 1 else ''} ({', '.join(branch for _, branch in to_sync)}) to sync")
 
-    original_dir = os.getcwd()
-
     for path, branch in to_sync:
         os.chdir(path)
         rebase_and_push(branch, f"{remote}/{remote_branch}")
-
-    os.chdir(original_dir)
 
 
 if __name__ == "__main__":
