@@ -29,8 +29,13 @@ FILE="$1"
 SIZELIMIT="$2"
 FFMPEG_ARGS="$3"
 
+# duration_of <video>: how long it lasts, in whole seconds.
+duration_of() {
+  ffprobe -i "$1" -show_entries format=duration -v quiet -of default=noprint_wrappers=1:nokey=1 | cut -d. -f1
+}
+
 # Duration of the source video
-DURATION=$(ffprobe -i "$FILE" -show_entries format=duration -v quiet -of default=noprint_wrappers=1:nokey=1 | cut -d. -f1)
+DURATION=$(duration_of "$FILE")
 
 # Duration that has been encoded so far
 CUR_DURATION=0
@@ -39,19 +44,18 @@ CUR_DURATION=0
 BASENAME="${FILE%.*}"
 
 # Extension for the video parts
-#EXTENSION="${FILE##*.}"
 EXTENSION="mp4"
 
 # Number of the current video part
 i=1
 
-# Filename of the next video part
-NEXTFILENAME="$BASENAME-$i.$EXTENSION"
-
 echo "Duration of source video: $DURATION"
 
 # Until the duration of all partial videos has reached the duration of the source video
 while [[ $CUR_DURATION -lt $DURATION ]]; do
+  # Filename of the next video part
+  NEXTFILENAME="$BASENAME-$i.$EXTENSION"
+
   # Encode next part. FFMPEG_ARGS holds several arguments in one string, so
   # it stays unquoted.
   # shellcheck disable=SC2086
@@ -60,7 +64,7 @@ while [[ $CUR_DURATION -lt $DURATION ]]; do
   ffmpeg -ss "$CUR_DURATION" -i "$FILE" -fs "$SIZELIMIT" $FFMPEG_ARGS "$NEXTFILENAME"
 
   # Duration of the new part
-  NEW_DURATION=$(ffprobe -i "$NEXTFILENAME" -show_entries format=duration -v quiet -of default=noprint_wrappers=1:nokey=1 | cut -d. -f1)
+  NEW_DURATION=$(duration_of "$NEXTFILENAME")
 
   # Total duration encoded so far
   CUR_DURATION=$((CUR_DURATION + NEW_DURATION))
@@ -69,6 +73,4 @@ while [[ $CUR_DURATION -lt $DURATION ]]; do
 
   echo "Duration of $NEXTFILENAME: $NEW_DURATION"
   echo "Part No. $i starts at $CUR_DURATION"
-
-  NEXTFILENAME="$BASENAME-$i.$EXTENSION"
 done
