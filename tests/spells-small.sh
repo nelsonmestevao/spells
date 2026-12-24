@@ -98,6 +98,17 @@ Part No. 4 starts at 6' with_video_tools bash "$SPELLS/split-video.sh" "my film.
 
 # matrix runs until a key is pressed, so one is piped in.
 expect "exit 0" bash -c 'printf x | TERM=xterm matrix >/dev/null 2>&1; echo "exit $?"'
+# matrix reads the key with cat. A pretend cat presses one on its 60th call. By
+# then, on a pretend screen of 10 by 10, a column has reached the bottom and is
+# being wiped from the top: a space is printed at a row and a column. bash runs
+# the spell, or nix would put the real tools first.
+mkdir matrix-tools
+printf '#!/bin/sh\necho >>calls.txt\n[ "$(wc -l <calls.txt)" -lt 60 ] || echo x\n' >matrix-tools/cat
+printf '#!/bin/sh\necho 10\n' >matrix-tools/tput
+chmod +x matrix-tools/*
+TERM=xterm PATH=$TMP/matrix-tools:$PATH bash "$SPELLS/matrix" </dev/null >rain.txt 2>/dev/null
+expect "letters fall" bash -c 'grep -Eq "\[[12];32m[01]" rain.txt && echo "letters fall"'
+expect "columns are wiped" bash -c 'grep -Eq "\[[0-9]+;[0-9]+H " rain.txt && echo "columns are wiped"'
 
 # clean_downloads_folder sorts ~/Downloads, so it works on the pretend home.
 mkdir home/Downloads
