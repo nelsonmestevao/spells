@@ -80,6 +80,97 @@ expect "| orders/ | 1 | 50.0% |" cat coverage/cover/coverage_report.md
 expect "| web/ | 1 | 80.0% |" cat coverage/cover/coverage_report.md
 expect "| mix/ | 1 | 90.0% |" cat coverage/cover/coverage_report.md
 
+# One file on each side of every limit between two levels, and the whole of
+# what the spell writes and prints.
+mkdir -p levels/cover
+for pct in 100.0 99.9 80.0 79.9 50.0 49.9 0.1 0.0; do
+  echo "<span class=\"cov x\">$pct</span> <a href=\"#lib/app/at-$pct.ex\"><span class=\"dirname\">lib/app/</span><span class=\"basename\">at-$pct.ex</span></a>"
+done >levels/cover/excoveralls.html
+
+cat >levels/printed <<'TEXT'
+◆ Parsing cover/excoveralls.html
+Wrote cover/coverage_report.md ✓
+Wrote cover/coverage_report.csv ✓
+
+  Bucket        Files   Share
+  ────────────  ─────  ──────
+  100%              1     12%
+  80-99%            2     25%
+  50-79%            2     25%
+  1-49%             2     25%
+  0%                1     12%
+
+◆ 8 files, 57.5% average coverage
+TEXT
+expect "$(cat levels/printed)" in_dir levels excoveralls-report
+cat >levels/csv <<'TEXT'
+file,coverage_pct,level
+lib/app/at-0.0.ex,0.0,none
+lib/app/at-0.1.ex,0.1,low
+lib/app/at-49.9.ex,49.9,low
+lib/app/at-50.0.ex,50.0,medium
+lib/app/at-79.9.ex,79.9,medium
+lib/app/at-80.0.ex,80.0,high
+lib/app/at-99.9.ex,99.9,high
+lib/app/at-100.0.ex,100.0,high
+TEXT
+expect "$(cat levels/csv)" cat levels/cover/coverage_report.csv
+cat >levels/markdown <<'TEXT'
+# Coverage Report
+
+Generated from: cover/excoveralls.html
+
+## Summary
+
+| Metric | Value |
+|--------|-------|
+| Total files | 8 |
+| Average coverage | 57.5% |
+| Files at 100% | 1 (12%) |
+| Files at 80-99% | 2 (25%) |
+| Files at 50-79% | 2 (25%) |
+| Files at 1-49% | 2 (25%) |
+| Files at 0% | 1 (12%) |
+
+## Coverage by Module Group
+
+| Module | Files | Avg Coverage | Min | Max |
+|--------|-------|-------------|-----|-----|
+| (root) | 8 | 57.5% | 0.0% | 100.0% |
+
+## Files with 0% Coverage
+
+- `lib/app/at-0.0.ex`
+
+## Files with Low Coverage (1-49%)
+
+| File | Coverage |
+|------|----------|
+| `lib/app/at-0.1.ex` | 0.1% |
+| `lib/app/at-49.9.ex` | 49.9% |
+
+## Files with Medium Coverage (50-79%)
+
+| File | Coverage |
+|------|----------|
+| `lib/app/at-50.0.ex` | 50.0% |
+| `lib/app/at-79.9.ex` | 79.9% |
+
+## All Files (sorted by coverage, ascending)
+
+| File | Coverage | Level |
+|------|----------|-------|
+| `lib/app/at-0.0.ex` | 0.0% | none |
+| `lib/app/at-0.1.ex` | 0.1% | low |
+| `lib/app/at-49.9.ex` | 49.9% | low |
+| `lib/app/at-50.0.ex` | 50.0% | medium |
+| `lib/app/at-79.9.ex` | 79.9% | medium |
+| `lib/app/at-80.0.ex` | 80.0% | high |
+| `lib/app/at-99.9.ex` | 99.9% | high |
+| `lib/app/at-100.0.ex` | 100.0% | high |
+TEXT
+expect "$(cat levels/markdown)" cat levels/cover/coverage_report.md
+
 # --- fulldoctest (only what it would run; the real thing downloads GHC) ------
 expect "haskellPackages.doctest --run" fulldoctest --dry-run -p gloss Demo.hs -- --verbose
 
