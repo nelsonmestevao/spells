@@ -49,6 +49,18 @@ expect "## **Highlights**" cpdf "$fixtures/sample.pdf"
 expect "|Linus|7|" cpdf "$fixtures/sample.pdf"
 expect "is not a PDF file" cpdf "$fixtures/sample.html"
 
+# A reader that stops early, as `| head` does, ends the spell quietly. The same
+# file many times over is more than the spell can print before it notices.
+# into_a_closed_pipe <times> <spell> <file>: its exit status, and its errors.
+into_a_closed_pipe() {
+  local times=$1 spell=$2 file=$3 files=() i
+  for ((i = 0; i < times; i++)); do files+=("$file"); done
+  "$spell" "${files[@]}" 2>closed-pipe-errors | true
+  echo "exit status ${PIPESTATUS[0]}, errors: $(cat closed-pipe-errors)."
+}
+expect "exit status 1, errors: ." into_a_closed_pipe 100 cxls "$fixtures/sample.xlsx"
+expect "exit status 1, errors: ." into_a_closed_pipe 100 cpdf "$fixtures/sample.pdf"
+
 # --- excoveralls-report ------------------------------------------------------
 mkdir -p coverage/cover
 cat >coverage/cover/excoveralls.html <<'HTML'
