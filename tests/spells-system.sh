@@ -116,6 +116,23 @@ expect "made-for-the-test" in_pretend_home diskspace apps
 expect "PROGRAM" in_pretend_home diskspace
 expect "-n takes a number" diskspace apps -n many
 
+# On Linux, one app can keep folders in many places, each written in its own
+# way. They count as one app, under the first name found. A flatpak has its
+# program and its data in two folders named after its id.
+if [[ $(uname) == Linux ]]; then
+  mkdir -p home/.Many-Places home/.config/many-places home/.local/share/many-places \
+    home/.local/state/many-places home/.cache/MANY-places \
+    home/.var/app/org.test.Flat home/.local/share/flatpak/app/org.test.Flat
+  # parts_of <app>: its line, with "size" for each size, as those differ per disk.
+  parts_of() {
+    in_pretend_home diskspace apps -n 100 | grep -i -- "$1" | sed -E 's/[0-9.]+ [KMGT]?B/size/g; s/  +/ /g'
+  }
+  expect " size - size size Many-Places" parts_of many-places
+  expect "1" bash -c 'grep -c . <<<"$1"' _ "$(parts_of many-places)"
+  expect " size size size - org.test.Flat" parts_of org.test.flat
+  expect "no app called flatpak" bash -c '[[ -z $1 ]] && echo "no app called flatpak"' _ "$(parts_of ' flatpak$')"
+fi
+
 # --- clip --------------------------------------------------------------------
 # It copies what comes in. With nothing coming in, it prints the clipboard.
 echo "from a pipe" | with_stand_ins clip
