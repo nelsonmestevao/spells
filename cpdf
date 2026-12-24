@@ -26,7 +26,7 @@ import sys
 import pymupdf
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from spellbook import error, log_warn, parse_args
+from spellbook import error, log_warn, parse_args, reader_may_stop
 
 # pymupdf4llm prints a tip about an optional package when it loads. The tip
 # is not part of any PDF, so it must stay out of the Markdown.
@@ -66,12 +66,7 @@ def main(args):
 if __name__ == "__main__":
     arguments = parse_args(__doc__, __file__, version="0.1.1")
 
-    try:
+    with reader_may_stop():
         main(arguments)
-    except BrokenPipeError:
-        # The reader stopped early, as `| head` does. Send what is left to
-        # /dev/null, so the last flush does not fail too.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        sys.exit(1)
 
 # vim: ft=python

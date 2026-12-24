@@ -52,6 +52,7 @@ copy. A spell then holds only its own logic.
 | `success`, `failure` | Print a line that ends in a green ✓ or a red ✗. |
 | `error` | Print a line that ends in a red ✗, and stop the spell. |
 | `log_info`, `log_warn` | Print a note, or a warning. |
+| `reader_may_stop` | End quietly when the reader of a pipe stops early, as `head` does. |
 | `parse_args` | Read the command line against the docstring of the spell. |
 | `line_count` | Read the number given with `-n`. |
 | `ask`, `pick` | Ask with gum. A cancelled prompt ends the spell quietly. |

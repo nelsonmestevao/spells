@@ -12,6 +12,7 @@ The prompt helpers run gum, and parse_args needs docopt. Both come from the
 nix-shell header of the spell.
 """
 
+from contextlib import contextmanager
 from docopt import docopt, DocoptExit
 from subprocess import CalledProcessError
 
@@ -45,6 +46,16 @@ def log_warn(msg):
 
 def log_info(msg):
     print(f"{BLUE}◆{RESET} {msg}")
+
+@contextmanager
+def reader_may_stop():
+    """Run a block that prints a lot, and end quietly when nobody reads on, as with `| head`."""
+    try:
+        yield
+    except BrokenPipeError:
+        # Send what is left to /dev/null, so the last flush does not fail too.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
 
 
 # --- The command line --------------------------------------------------------
