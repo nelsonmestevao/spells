@@ -16,7 +16,6 @@ random_emoji() {
 }
 
 COMMIT=$(git cat-file -p HEAD)
-export EMOJI
 
 while ! [[ $SHA =~ $1 ]]; do
   EMOJI=$(random_emoji)$(random_emoji)$(random_emoji)
