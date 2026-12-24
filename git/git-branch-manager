@@ -18,14 +18,11 @@ git_color_text () {
   gum style --foreground "$GIT_COLOR" "$1"
 }
 
-get_branches () {
+# choose_branches <gum option>: --limit=1 for one branch, --no-limit for many.
+choose_branches () {
   # gum takes one word per branch, so the list of branches stays unquoted.
   # shellcheck disable=SC2046
-  if [ ${1+x} ]; then
-    gum choose --selected.foreground="$GIT_COLOR" --limit="$1" $(git branch --format="%(refname:short)")
-  else
-    gum choose --selected.foreground="$GIT_COLOR" --no-limit $(git branch --format="%(refname:short)")
-  fi
+  gum choose --selected.foreground="$GIT_COLOR" "$1" $(git branch --format="%(refname:short)")
 }
 
 if ! git rev-parse --git-dir > /dev/null 2>&1;
@@ -42,7 +39,7 @@ gum style \
   "$(git_color_text ' Git') Branch Manager"
 
 echo "Choose $(git_color_text 'branches') to operate on:"
-branches=$(get_branches)
+branches=$(choose_branches --no-limit)
 
 echo ""
 echo "Choose a $(git_color_text "command"):"
@@ -53,7 +50,7 @@ echo "$branches" | tr " " "\n" | while read -r branch
 do
   case $command in
     rebase)
-      base_branch=$(get_branches 1)
+      base_branch=$(choose_branches --limit=1)
       git fetch origin
       git checkout "$branch"
       git rebase "origin/$base_branch"
