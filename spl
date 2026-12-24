@@ -85,9 +85,6 @@ if __name__ == "__main__":
 # vim: ft=python
 '''
 
-def pick_spell_name():
-    return ask("input", "--placeholder", "Spell name")
-
 def pick_spell_interactively():
     spells = [f for f in os.listdir(SPELLS) if os.path.isfile(os.path.join(SPELLS, f)) and not f.startswith('.')]
     spells.sort()
@@ -95,7 +92,7 @@ def pick_spell_interactively():
 
 def new_spell(name, description):
     if not name:
-        name = pick_spell_name()
+        name = ask("input", "--placeholder", "Spell name")
 
     if not name:
         error("No name provided.")
