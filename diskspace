@@ -178,7 +178,8 @@ def apps_on_linux():
     """Each app, named after its folders, with the paths of its program, its data and its cache."""
     apps = {}
 
-    def add(name, part, path):
+    def add(part, path):
+        name = os.path.basename(path)
         key = name.lower().lstrip(".")
         if key:
             app = apps.setdefault(key, {"name": name.lstrip("."), **{p: [] for p in PARTS}})
@@ -188,21 +189,21 @@ def apps_on_linux():
     shared = {".cache", ".config", ".local", ".var", ".nix-defexpr", ".nix-profile"}
     for name, path in folders_in(HOME).items():
         if name.startswith(".") and name not in shared:
-            add(os.path.basename(path), "data", path)
+            add("data", path)
     for place in (".config", ".local/share", ".local/state"):
         for path in folders_in(os.path.join(HOME, place)).values():
             if os.path.basename(path) != "flatpak":  # counted below, as programs
-                add(os.path.basename(path), "data", path)
+                add("data", path)
     for path in folders_in(os.path.join(HOME, ".cache")).values():
-        add(os.path.basename(path), "cache", path)
+        add("cache", path)
 
     # Flatpak apps keep their data in ~/.var/app/<id> and their program in
     # one of two flatpak folders.
     for path in folders_in(os.path.join(HOME, ".var", "app")).values():
-        add(os.path.basename(path), "data", path)
+        add("data", path)
     for top in ("/var/lib/flatpak/app", os.path.join(HOME, ".local/share/flatpak/app")):
         for path in folders_in(top).values():
-            add(os.path.basename(path), "program", path)
+            add("program", path)
 
     for app in apps.values():
         app["program"] += nix_packages_of(app["name"])
