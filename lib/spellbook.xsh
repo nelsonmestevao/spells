@@ -65,6 +65,12 @@ def parse_args(doc, file, version, argv=None):
         # above the usage. A plain SystemExit prints only the usage.
         sys.exit(wrong_usage.code)
 
+def line_count(args):
+    """The number given with -n. Anything else stops the spell."""
+    if not args["-n"].isdigit():
+        error(f"-n takes a number, not '{args['-n']}'")
+    return int(args["-n"])
+
 
 # --- Prompts and spinners ----------------------------------------------------
 # gum fails when a prompt is cancelled with Esc or Ctrl-C. The spell then stops

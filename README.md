@@ -53,6 +53,7 @@ copy. A spell then holds only its own logic.
 | `error` | Print a line that ends in a red ✗, and stop the spell. |
 | `log_info`, `log_warn` | Print a note, or a warning. |
 | `parse_args` | Read the command line against the docstring of the spell. |
+| `line_count` | Read the number given with `-n`. |
 | `ask`, `pick` | Ask with gum. A cancelled prompt ends the spell quietly. |
 | `spin` | Run a command behind a gum spinner. |
 | `step` | The same, and then say whether it worked. |

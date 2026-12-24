@@ -27,15 +27,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from spellbook import error, parse_args
+from spellbook import line_count, parse_args
 from processes import print_top
 
 
 def main(args):
-    if not args["-n"].isdigit():
-        error(f"-n takes a number, not '{args['-n']}'")
-
-    print_top("mem", int(args["-n"]), args["--processes"])
+    print_top("mem", line_count(args), args["--processes"])
 
 
 if __name__ == "__main__":

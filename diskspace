@@ -46,7 +46,7 @@ import sys
 import psutil
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from spellbook import error, parse_args
+from spellbook import line_count, parse_args
 
 HOME = os.path.expanduser("~")
 PARTS = ("program", "data", "cache")
@@ -243,15 +243,14 @@ def print_apps(count):
 
 
 def main(args):
-    if not args["-n"].isdigit():
-        error(f"-n takes a number, not '{args['-n']}'")
+    count = line_count(args)
 
     if not args["apps"]:
         print_disks()
     if not args["disks"]:
         if not args["apps"]:
             print()
-        print_apps(int(args["-n"]))
+        print_apps(count)
 
 
 if __name__ == "__main__":
