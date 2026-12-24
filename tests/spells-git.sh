@@ -11,6 +11,15 @@
 # shellcheck source=tests/lib/checks.sh
 source "$(dirname "$0")/lib/checks.sh"
 
+# cloned_repo <folder> <branch>: a clone of a new local "remote", <folder>.git,
+# with one commit pushed to the branch, which is the default one.
+cloned_repo() {
+  git init --quiet --bare --initial-branch "$2" "$1.git"
+  git clone --quiet "$1.git" "$1" 2>/dev/null
+  commit "$1" first
+  in_dir "$1" git push --quiet origin "$2"
+}
+
 # --- hexdiff -----------------------------------------------------------------
 lock_line='  "jason": {:hex, :jason, "%s", "abc", [:mix], [], "hexpm", "def"},\n'
 git init --quiet --initial-branch main hex
@@ -119,10 +128,7 @@ unset FZF_DEFAULT_OPTS
 # A local "remote" with main, and a clone with a branch that is one commit
 # behind. After a sync, the commit under the branch tip must be main's newest.
 
-git init --quiet --bare --initial-branch main remote.git
-git clone --quiet remote.git clone 2>/dev/null
-commit clone first
-in_dir clone git push --quiet origin main
+cloned_repo clone main
 
 in_dir clone git switch --quiet --create feature
 commit clone on-feature
@@ -163,10 +169,7 @@ expect "Aborting rebase for clash ✓" in_dir clone git-sync-branches
 expect "from the branch" in_dir clone git show clash:story
 
 # With no --branch given, both sync with the remote's default branch.
-git init --quiet --bare --initial-branch master sync-on-master.git
-git clone --quiet sync-on-master.git sync-on-master 2>/dev/null
-commit sync-on-master first
-in_dir sync-on-master git push --quiet origin master
+cloned_repo sync-on-master master
 
 in_dir sync-on-master git switch --quiet --create feature
 commit sync-on-master on-feature
@@ -188,24 +191,18 @@ expect "second" in_dir sync-on-master git log --format=%s -1 origin/in-worktree~
 expect "Usage: git fire" git-fire --help
 expect "git-fire version 0.2.4" git-fire --version
 
-git init --quiet --bare --initial-branch main fire-remote.git
-git clone --quiet fire-remote.git fire 2>/dev/null
-commit fire first
-in_dir fire git push --quiet origin main
+cloned_repo fire main
 echo "not saved yet" >fire/unsaved
 
 expect "Leave building!" in_dir fire git-fire "save it"
-fire_branch=(git --git-dir=fire-remote.git log -1 --branches="fire-main-*" --name-only --format=%s)
+fire_branch=(git --git-dir=fire.git log -1 --branches="fire-main-*" --name-only --format=%s)
 expect "save it" "${fire_branch[@]}"
 expect "unsaved" "${fire_branch[@]}"
 
 # --- git clean-branches ------------------------------------------------------
 # Merged branches go, also when they live in a worktree. A worktree with work
 # that is not committed stays, and so does every branch that is not merged.
-git init --quiet --bare --initial-branch main cleanup.git
-git clone --quiet cleanup.git cleanup 2>/dev/null
-commit cleanup base
-in_dir cleanup git push --quiet origin main
+cloned_repo cleanup main
 in_dir cleanup git branch merged
 in_dir cleanup git worktree add --quiet ../cleanup-merged -b merged-in-worktree
 in_dir cleanup git worktree add --quiet ../cleanup-with-work -b merged-with-work
@@ -222,10 +219,7 @@ expect "not-committed" ls cleanup-with-work
 expect "No such file" ls cleanup-merged
 
 # With no branch given, it compares against the remote's default branch.
-git init --quiet --bare --initial-branch master on-master.git
-git clone --quiet on-master.git on-master 2>/dev/null
-commit on-master base
-in_dir on-master git push --quiet origin master
+cloned_repo on-master master
 in_dir on-master git branch merged
 
 expect "Deleting merged branch: merged" in_dir on-master git-clean-branches
@@ -233,10 +227,7 @@ expect "Deleting merged branch: merged" in_dir on-master git-clean-branches
 # A squash merge leaves the branch out of the history of main, but its change
 # is there, so the branch goes too. The branch you name, main and the branch
 # you are on all stay, merged or not.
-git init --quiet --bare --initial-branch main squash.git
-git clone --quiet squash.git squash 2>/dev/null
-commit squash base
-in_dir squash git push --quiet origin main
+cloned_repo squash main
 in_dir squash git switch --quiet --create squashed
 commit squash from-the-branch
 in_dir squash git switch --quiet main
@@ -280,9 +271,7 @@ with_gum() {
 }
 
 # Two branches are picked, and both move onto the main of the remote.
-git init --quiet --bare --initial-branch main manage.git
-git clone --quiet manage.git manage 2>/dev/null
-commit manage first
+cloned_repo manage main
 for name in one two; do
   in_dir manage git switch --quiet --create "$name" main
   commit manage "on-$name"
