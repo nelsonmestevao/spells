@@ -41,6 +41,11 @@ run() {
   fi
 }
 
+# The branch to compare against, main, master and the branch you are on.
+always_stays() {
+  [[ $1 == "$main_branch" || $1 == main || $1 == master || $1 == "$current_branch" ]]
+}
+
 # The folder of the worktree that has a branch checked out, if there is one.
 worktree_of() {
   git worktree list --porcelain | awk -v wanted="branch refs/heads/$1" '
@@ -78,14 +83,14 @@ run git worktree prune
 
 # Delete branches detected as merged (fast-forward merges)
 git for-each-ref --format '%(refname:short)' --merged "$main_branch" refs/heads/ | while read -r branch; do
-  [[ "$branch" == "$main_branch" || "$branch" == "main" || "$branch" == "master" || "$branch" == "$current_branch" ]] && continue
+  always_stays "$branch" && continue
 
   delete_branch "$branch" -d merged
 done
 
 # Delete branches that were squash-merged into the main branch
 git for-each-ref --format '%(refname:short)' refs/heads/ | while read -r branch; do
-  [[ "$branch" == "$main_branch" || "$branch" == "main" || "$branch" == "master" || "$branch" == "$current_branch" ]] && continue
+  always_stays "$branch" && continue
 
   merge_base=$(git merge-base "origin/$main_branch" "$branch" 2>/dev/null) || continue
   tree=$(git rev-parse "$branch^{tree}" 2>/dev/null) || continue
