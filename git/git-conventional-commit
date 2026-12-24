@@ -11,7 +11,7 @@
 # description of the message and uses the values provided. as the summary and
 # details of the message.
 
-if [ -z "$(git status -s -uno | grep -v '^ ' | awk '{print $2}')" ]; then
+if ! git status -s -uno | grep -q '^[^ ]'; then
   gum confirm "Stage all?" && git add .
 fi
 
