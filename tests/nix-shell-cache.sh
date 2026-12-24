@@ -6,10 +6,8 @@
 # A spy stands between the wrapper and the real nix-shell and counts how often
 # the real one is asked to do work. A cache hit must not add to that count.
 
-cd "$(dirname "$0")/.." || exit 1
-SPELLS=$PWD
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=tests/lib/checks.sh
+source "$(dirname "$0")/lib/checks.sh"
 
 REAL=$(command -v nix-shell)
 if [[ -z $REAL || $REAL -ef $SPELLS/shims/nix-shell ]]; then
@@ -36,15 +34,15 @@ NIXPKGS=$(sed -n '2p' "$SPELLS/cowecho")
 calls() { wc -l <"$TMP/calls" 2>/dev/null | tr -d ' ' || echo 0; }
 saved_count() { find "$NIX_SHELL_CACHE_DIR" -type f | wc -l | tr -d ' '; }
 
-failed=0
 check() { # check <what> <expected> <actual>
+  checks=$((checks + 1))
   if [[ $2 == "$3" ]]; then
     echo "ok    $1"
   else
     echo "FAIL  $1"
     echo "        expected: $2"
     echo "        actual:   $3"
-    failed=1
+    failed=$((failed + 1))
   fi
 }
 
@@ -174,4 +172,4 @@ if [[ $(/bin/bash -c 'echo ${BASH_VERSINFO[0]}') == 3 ]]; then
   check "bash 3.2: runs from the saved environment" "0 calls" "$(calls) calls"
 fi
 
-exit $failed
+finish
