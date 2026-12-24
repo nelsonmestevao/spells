@@ -73,6 +73,28 @@ expect "4" math 2+2
 expect "2.50" math "scale=2; 10/4"
 
 expect "Needs 3 parameters" split-video.sh
+# A pretend ffmpeg and ffprobe: the video lasts 5 seconds and each part 2, so it
+# takes three parts. bash runs the spell, or nix would put the real ones first.
+mkdir video-tools
+printf '#!/bin/sh\necho "encode: $*"\n' >video-tools/ffmpeg
+printf '#!/bin/sh\ncase $2 in *-[0-9].mp4) echo 2.7 ;; *) echo 5.9 ;; esac\n' >video-tools/ffprobe
+chmod +x video-tools/*
+with_video_tools() {
+  PATH=$TMP/video-tools:$PATH "$@"
+}
+expect 'Duration of source video: 5
+ffmpeg -i my film.mov -ss 0 -fs 1000 -c copy my film-1.mp4
+encode: -ss 0 -i my film.mov -fs 1000 -c copy my film-1.mp4
+Duration of my film-1.mp4: 2
+Part No. 2 starts at 2
+ffmpeg -i my film.mov -ss 2 -fs 1000 -c copy my film-2.mp4
+encode: -ss 2 -i my film.mov -fs 1000 -c copy my film-2.mp4
+Duration of my film-2.mp4: 2
+Part No. 3 starts at 4
+ffmpeg -i my film.mov -ss 4 -fs 1000 -c copy my film-3.mp4
+encode: -ss 4 -i my film.mov -fs 1000 -c copy my film-3.mp4
+Duration of my film-3.mp4: 2
+Part No. 4 starts at 6' with_video_tools bash "$SPELLS/split-video.sh" "my film.mov" 1000 "-c copy"
 
 # matrix runs until a key is pressed, so one is piped in.
 expect "exit 0" bash -c 'printf x | TERM=xterm matrix >/dev/null 2>&1; echo "exit $?"'
