@@ -31,7 +31,7 @@ unset PYTHONPATH NIX_SHELL_CACHE
 # Test scripts use the same nixpkgs as the spells do.
 NIXPKGS=$(sed -n '2p' "$SPELLS/cowecho")
 
-calls() { wc -l <"$TMP/calls" 2>/dev/null | tr -d ' ' || echo 0; }
+calls() { wc -l <"$TMP/calls" | tr -d ' '; }
 saved_count() { find "$NIX_SHELL_CACHE_DIR" -type f | wc -l | tr -d ' '; }
 
 check() { # check <what> <expected> <actual>
