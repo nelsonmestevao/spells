@@ -13,9 +13,8 @@
 # tmux (Enter, Escape, C-c, Down) or text to type. Afterwards $screen holds
 # what the terminal showed and $status the exit status of the command.
 
-cd "$(dirname "$0")/.." || exit 1
-SPELLS=$PWD
-TMP=$(mktemp -d)
+# shellcheck source=tests/lib/checks.sh
+source "$(dirname "$0")/lib/checks.sh"
 
 # One tmux server for the whole run, with a new session for each case.
 #   - The server must not stop when a session ends: a new session that arrives
@@ -26,20 +25,13 @@ T() { tmux -L spells-prompts -f /dev/null "$@"; }
 T kill-server 2>/dev/null
 trap 'T kill-server 2>/dev/null; rm -rf "$TMP"' EXIT
 
-# The spells of this checkout come first, with the stand-ins ahead of them.
-export PATH=$SPELLS/tests/stand-ins:$SPELLS:$SPELLS/git:$PATH
-export STAND_IN_STATE=$TMP
+# Every case runs against the stand-ins, so they go ahead of the spells.
+export PATH=$SPELLS/tests/stand-ins:$PATH
 export EDITOR=true
-# The throwaway repos below must not use your git settings.
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
-export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 # With no WAYLAND_DISPLAY, the clipboard spells skip wl-copy and use the
 # pretend pbcopy, even on a Wayland desktop.
 unset WAYLAND_DISPLAY
 
-checks=0
-failed=0
 cases=0
 session=
 screen=
@@ -133,8 +125,6 @@ expect_in_file() {
     fail "wanted \"$2\" in $1"
   fi
 }
-
-cd "$TMP" || exit 1
 
 # Build every environment first. The first run of a header can take minutes
 # to download, and that must not eat into the one-minute waits below.
@@ -245,9 +235,7 @@ expect_in_file "$STAND_IN_STATE/clipboard" "ssh-rsa "
 git init --quiet --bare --initial-branch main remote.git
 git clone --quiet remote.git repo 2>/dev/null
 cd repo || exit 1
-touch first
-git add first
-git commit --quiet --message first
+commit . first
 git push --quiet origin main
 git branch one
 git branch two
@@ -273,6 +261,4 @@ in_terminal "wait:Stage all" y wait:refactor Down Enter wait:scope ui Enter \
 expect_exit 0
 expect_on_screen "feat(ui): add a file"
 
-echo
-echo "$checks checks, $failed failed"
-[[ $failed -eq 0 ]]
+finish
