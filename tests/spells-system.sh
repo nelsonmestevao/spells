@@ -65,6 +65,7 @@ expect "heavy-for-the-test" psmem -n 30
 expect "PROCS  APP" psmem
 expect "USER" psmem --processes -n 3
 expect "-n takes a number" pscpu -n many
+expect "-n takes a number, not 'many' ✗" psmem -n many
 
 kill "$busy" "$heavy" 2>/dev/null
 wait "$busy" "$heavy" 2>/dev/null
