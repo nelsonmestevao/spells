@@ -230,6 +230,27 @@ in_dir on-master git branch merged
 
 expect "Deleting merged branch: merged" in_dir on-master git-clean-branches
 
+# A squash merge leaves the branch out of the history of main, but its change
+# is there, so the branch goes too. The branch you name, main and the branch
+# you are on all stay, merged or not.
+git init --quiet --bare --initial-branch main squash.git
+git clone --quiet squash.git squash 2>/dev/null
+commit squash base
+in_dir squash git push --quiet origin main
+in_dir squash git switch --quiet --create squashed
+commit squash from-the-branch
+in_dir squash git switch --quiet main
+in_dir squash git merge --quiet --squash squashed >/dev/null
+in_dir squash git commit --quiet --message "squashed into main"
+in_dir squash git switch --quiet --create release
+in_dir squash git push --quiet origin main release release:remote-merged
+in_dir squash git switch --quiet --create current
+
+expect "(dry-run) git branch -D squashed" in_dir squash git-clean-branches --dry-run release
+expect "Deleting squash-merged branch: squashed" in_dir squash git-clean-branches release
+expect "current main release" bash -c 'cd squash && git branch --format="%(refname:short)" | paste -sd " " -'
+expect "(dry-run) git push origin --delete remote-merged" in_dir squash git-clean-branches --remote --dry-run release
+
 # --- git spells that ask questions (only the part that needs no terminal) ----
 mkdir not-a-repo
 expect "Must be run in a" in_dir not-a-repo git-branch-manager
