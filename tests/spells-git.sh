@@ -186,6 +186,18 @@ expect "second" in_dir sync-on-master git log --format=%s -1 origin/feature~1
 expect "Syncing in-worktree ✓" in_dir sync-on-master git-sync-worktrees
 expect "second" in_dir sync-on-master git log --format=%s -1 origin/in-worktree~1
 
+# Both leave the long-lived branches alone, whatever the default branch is.
+git clone --quiet sync-on-master.git long-lived 2>/dev/null
+for name in main develop dev; do
+  in_dir long-lived git branch --quiet "$name"
+done
+expect "No branches found to sync" in_dir long-lived git-sync-branches
+for name in main develop dev; do
+  in_dir long-lived git worktree add --quiet "../long-lived-$name" "$name"
+done
+in_dir long-lived git worktree add --quiet --detach ../long-lived-detached
+expect "No worktrees found to sync" in_dir long-lived git-sync-worktrees
+
 # --- git fire ----------------------------------------------------------------
 # It pushes a new branch to every remote, so it gets a remote of its own.
 expect "Usage: git fire" git-fire --help
