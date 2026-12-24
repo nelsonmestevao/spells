@@ -21,12 +21,9 @@ awkscript='
       if (cols[col] < 0) {
         line=-cols[col];
         cols[col]=cols[col]-1;
-        subline = -cols[col] + 1
         printf "\033[%s;%sH%s", line, col, " ";
         printf "\033[%s;%sH%s\033[0;0H", newline, col, " ";
-        if (actcol >= lines) {
-          cols[col]=0;
-        } else if (rnum < 1) {
+        if (rnum < 1) {
           cols[col]=0
         }
       } else {
@@ -50,7 +47,6 @@ awkscript='
   }
 '
 
-# echo -e "\e[1;40m"
 clear
 
 if [[ -t 0 ]]; then
