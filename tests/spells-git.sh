@@ -255,6 +255,62 @@ expect "(dry-run) git push origin --delete remote-merged" in_dir squash git-clea
 mkdir not-a-repo
 expect "Must be run in a" in_dir not-a-repo git-branch-manager
 
+# The rest of them runs here with a pretend gum. nix-shell would put the real
+# one first, so sh runs these spells without their header. The pretend gum
+# writes down each question, and answers it.
+mkdir gum-stand-in
+cat >gum-stand-in/gum <<'EOF'
+#!/bin/sh
+echo "$*" >>"$GUM_LOG"
+case "$*" in
+  *--no-limit*) printf 'one\ntwo\n' ;;
+  *--limit*) echo main ;;
+  *"rebase delete update") echo rebase ;;
+  "choose fix"*) echo feat ;;
+  *"Summary of this change") echo "feat: add a file" ;;
+esac
+EOF
+chmod +x gum-stand-in/gum
+export GUM_LOG=$TMP/gum.log
+
+# with_gum <folder> <spell>: run a spell in a folder, with a new log.
+with_gum() {
+  : >"$GUM_LOG"
+  PATH=$TMP/gum-stand-in:$PATH in_dir "$1" sh "$SPELLS/git/$2"
+}
+
+# Two branches are picked, and both move onto the main of the remote.
+git init --quiet --bare --initial-branch main manage.git
+git clone --quiet manage.git manage 2>/dev/null
+commit manage first
+for name in one two; do
+  in_dir manage git switch --quiet --create "$name" main
+  commit manage "on-$name"
+done
+in_dir manage git switch --quiet main
+commit manage newest
+in_dir manage git push --quiet origin main
+
+with_gum manage git-branch-manager >/dev/null 2>&1
+expect "newest" in_dir manage git log --format=%s -1 one~1
+expect "newest" in_dir manage git log --format=%s -1 two~1
+expect "choose --selected.foreground=#f14e32 --no-limit main one two" cat "$GUM_LOG"
+expect "choose --selected.foreground=#f14e32 --limit=1" cat "$GUM_LOG"
+
+# With something staged, only that is committed. With nothing staged, the
+# spell offers to stage it all.
+git init --quiet --initial-branch main conventional
+commit conventional first
+touch conventional/staged
+in_dir conventional git add staged
+echo change >conventional/first
+with_gum conventional git-conventional-commit >/dev/null
+expect "not asked" bash -c 'grep -q "Stage all" "$GUM_LOG" || echo "not asked"'
+expect $'feat: add a file\n\nstaged' in_dir conventional git log -1 --format=%s --name-only
+with_gum conventional git-conventional-commit >/dev/null
+expect "confirm Stage all?" cat "$GUM_LOG"
+expect $'feat: add a file\n\nfirst' in_dir conventional git log -1 --format=%s --name-only
+
 # --- git browse --------------------------------------------------------------
 # The stand-ins for open and xdg-open save the address and open no browser.
 git init --quiet --initial-branch main browse
