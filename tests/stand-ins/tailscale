@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Stand-in for tailscale in tests. Its address is this computer's own.
+# Not 127.0.0.2: macOS has only 127.0.0.1 and ::1.
+
+if [[ $* != "status --json --peers=false" ]]; then
+  echo "stand-in tailscale: unknown command $*" >&2
+  exit 1
+fi
+cat <<'JSON'
+{
+  "BackendState": "Running",
+  "Self": { "TailscaleIPs": ["::1"], "DNSName": "stand-in.example.ts.net." },
+  "CurrentTailnet": { "MagicDNSEnabled": true }
+}
+JSON

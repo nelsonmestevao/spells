@@ -1,13 +1,480 @@
 #!/usr/bin/env nix-shell
 #! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz
-#! nix-shell -p python3
-#! nix-shell -i bash
+#! nix-shell -p qrencode python313 python313Packages.xonsh python313Packages.docopt
+#! nix-shell -i xonsh
+"""
+Serve a folder over HTTP, with a gallery of its pictures and pages that reload themselves.
 
-# Serve the current folder over HTTP.
-#
-# Arguments go straight to `python -m http.server`:
-#   serve                           # port 8000
-#   serve 9000                      # another port
-#   serve --directory ~/Downloads   # another folder
+A folder with no index.html shows its pictures side by side, newest first,
+and then its other files. Open pages reload when a file in the folder
+changes. The files on disk are never changed.
 
-exec python -m http.server "$@"
+Usage:
+  {program} [options] [<port-or-folder>...]
+  {program} (-h | --help)
+  {program} --version
+
+Options:
+  -t --tailnet               Listen on this computer's Tailscale address only, so your
+                             other Tailscale machines can open it and the local
+                             network cannot.
+  -b --bind=<address>        Listen on this address only. Without this or --tailnet,
+                             everyone on the local network can open it.
+  -d --directory=<folder>    The folder to serve, instead of the current one.
+  -q --qr                    Show the link as a QR code too, for a phone.
+  --no-reload                Do not reload pages.
+  -h --help                  Show this screen.
+  -v --version               Show version.
+
+Examples:
+  {program}                              The current folder, on port 8000.
+  {program} 9000                         Another port. If it is taken, the next free one.
+  {program} /tmp/mockups --tailnet       Another folder, for your Tailscale machines.
+  {program} ./2024                       A folder with only digits in its name. Without
+                                         the "./" it is a port.
+
+Needs from your system:
+  tailscale, for --tailnet only.
+"""
+
+import errno
+import functools
+import gzip
+import hashlib
+import html
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import socketserver
+import sys
+import threading
+import time
+import urllib.parse
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from spellbook import error, log_info, log_warn, parse_args
+
+
+DEFAULT_PORT = 8000
+PORTS_TO_TRY = 20
+
+# Paths that this spell answers itself. No file is served from them.
+RELOAD_SCRIPT = "/.serve/reload.js"
+CHANGES = "/.serve/changes"
+
+# Goes after the end of each HTML page. Browsers run a script there too.
+RELOAD_TAG = f'\n<script async src="{RELOAD_SCRIPT}"></script>\n'.encode()
+
+# Text gets much smaller when packed. Pictures and videos are packed already.
+TEXT = re.compile(r"text/|.*(javascript|json|xml|wasm)")
+# Packing below this many bytes gains nothing. Text above the second number is
+# sent as it is, so that a huge log is not read into memory.
+WORTH_PACKING = 1000
+BIGGEST_TEXT = 16 * 1024 * 1024
+# From 1, fast, to 9, small.
+PACKING_LEVEL = 4
+
+# Reloads only after two equal answers in a row, so not in the middle of a save.
+RELOAD_JS = f"""
+(() => {{
+  let shown, last;
+  const look = async () => {{
+    // A hidden page looks only once, to know which version it shows.
+    if (!document.hidden || !shown) try {{
+      const answer = await fetch("{CHANGES}", {{ cache: "no-store" }});
+      if (answer.ok) {{
+        const now = await answer.text();
+        shown ??= now;
+        if (now !== shown && now === last) return location.reload();
+        last = now;
+      }}
+    }} catch {{
+      // The server is away. Ask again later.
+    }}
+    setTimeout(look, 1000);
+  }};
+  look();
+}})();
+""".encode()
+
+GALLERY_CSS = """
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+body { margin: 2rem; }
+h1 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.pictures { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); }
+.pictures a { overflow-wrap: anywhere; }
+.pictures img { display: block; width: 100%; height: 18rem; object-fit: contain; background: #8882; }
+"""
+
+
+# --- What changed ------------------------------------------------------------
+
+class Changes:
+    """Gives a text that stays the same until a file in the folder changes."""
+
+    # Large, and not what you are looking at.
+    SKIPPED = {".git", "node_modules"}
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.lock = threading.Lock()
+        self.answer = ""
+        self.good_until = 0
+
+    def now(self):
+        with self.lock:
+            started = time.monotonic()
+            if started >= self.good_until:
+                self.answer = self.look()
+                # A big folder takes long to read, so read it less often.
+                finished = time.monotonic()
+                self.good_until = finished + max(0.5, 10 * (finished - started))
+            return self.answer
+
+    def look(self):
+        found, seen = [], set()
+        for folder, subfolders, names in os.walk(self.folder, followlinks=True):
+            # Read each folder once, or a link to a folder above it would go round forever.
+            try:
+                status = os.stat(folder)
+            except OSError:
+                status = None
+            if not status or (status.st_dev, status.st_ino) in seen:
+                subfolders.clear()
+                continue
+            seen.add((status.st_dev, status.st_ino))
+            subfolders[:] = [name for name in subfolders if name not in self.SKIPPED]
+            for name in names:
+                path = os.path.join(folder, name)
+                try:
+                    status = os.stat(path)
+                except OSError:
+                    continue
+                found.append((path, status.st_mtime_ns, status.st_size))
+        return str(hash(tuple(sorted(found))))
+
+
+# --- The server --------------------------------------------------------------
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    # Keep connections open, so that each picture does not need a new one.
+    protocol_version = "HTTP/1.1"
+    # Seconds after which a connection that nobody uses is closed.
+    timeout = 60
+    # Send the last piece of an answer at once, not when the browser confirms the one before.
+    disable_nagle_algorithm = True
+
+    def __init__(self, *args, changes, **kwargs):
+        # None when pages should not reload.
+        self.changes = changes
+        super().__init__(*args, **kwargs)
+
+    def guess_type(self, path):
+        # Without this, browsers may show "é" as "Ã©". HTML can name its own
+        # charset, so send_file looks inside it first.
+        kind = super().guess_type(path)
+        return f"{kind}; charset=utf-8" if kind.startswith("text/") and kind != "text/html" else kind
+
+    def asks_for(self):
+        return self.path.partition("?")[0]
+
+    def send_head(self):
+        """Answer a GET or a HEAD. Returns nothing, so that Python's own code sends no more."""
+        if self.changes and self.asks_for() == RELOAD_SCRIPT:
+            return self.send_content(RELOAD_JS, "text/javascript")
+        if self.changes and self.asks_for() == CHANGES:
+            return self.send_content(self.changes.now().encode(), "text/plain")
+
+        path = self.translate_path(self.path)
+        if os.path.isdir(path):
+            if not self.asks_for().endswith("/"):
+                return super().send_head()  # Sends the browser to the same link with a "/".
+            indexes = [os.path.join(path, name) for name in ("index.html", "index.htm")]
+            index = next(filter(os.path.isfile, indexes), None)
+            if not index:
+                return self.list_directory(path)
+            path = index
+
+        try:
+            # Only real files: opening a pipe would wait forever.
+            if not os.path.isfile(path):
+                raise FileNotFoundError
+            file = open(path, "rb")
+        except OSError:
+            return self.send_error(404, "File not found")
+        with file:
+            self.send_file(file, self.guess_type(path))
+
+    def send_file(self, file, kind):
+        status = os.fstat(file.fileno())
+        size = status.st_size
+
+        is_page = kind == "text/html"
+        if is_page and b"charset" not in file.read(1024).lower():
+            # Browsers look for a charset in these first bytes too.
+            kind += "; charset=utf-8"
+        file.seek(0)
+
+        if self.changes and is_page:
+            return self.send_content(file.read() + RELOAD_TAG, kind)
+        if TEXT.match(kind) and size <= BIGGEST_TEXT and "Range" not in self.headers:
+            return self.send_content(file.read(), kind)
+
+        version = f'"{status.st_mtime_ns:x}-{size:x}"'
+        if self.browser_has(version):
+            return
+        part = self.asked_part(size, version)
+        if part is None:
+            self.send_response(200)
+            start, end = 0, size
+        elif part[0] < part[1]:
+            self.send_response(206)
+            start, end = part
+            self.send_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
+        else:
+            self.send_response(416)
+            start, end = 0, 0
+            self.send_header("Content-Range", f"bytes */{size}")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", version)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(end - start))
+        self.end_headers()
+        if self.command != "HEAD" and end > start:
+            # The system copies the file to the network. It does not pass through Python.
+            sent = self.connection.sendfile(file, start, end - start)
+            # The file got shorter while it was sent. Hang up, or the browser waits for the rest.
+            self.close_connection = self.close_connection or sent < end - start
+
+    def asked_part(self, size, version):
+        """The (start, end) of the part of a file that was asked for, or None for all of it.
+
+        The start is not before the end when the file has no such part.
+        """
+        asked = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", self.headers.get("Range", ""))
+        # If-Range: a part is only of use to someone who has the rest of this same version.
+        if not asked or self.headers.get("If-Range", version) != version:
+            return None
+        first, last = asked.groups()
+        if first and last and int(first) > int(last):
+            return None
+        if first:
+            return int(first), min(int(last) + 1, size) if last else size
+        if last:
+            return max(size - int(last), 0), size
+        return None
+
+    def send_content(self, content, kind):
+        """Send bytes, unless the browser has them already. Text is packed when that helps."""
+        # W/ says that packed and not packed count as the same version.
+        version = f'W/"{hashlib.blake2b(content, digest_size=12).hexdigest()}"'
+        if self.browser_has(version):
+            return
+        self.send_response(200)
+        if TEXT.match(kind) and len(content) >= WORTH_PACKING:
+            self.send_header("Vary", "Accept-Encoding")
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                self.send_header("Content-Encoding", "gzip")
+                content = gzip.compress(content, PACKING_LEVEL)
+        self.send_header("ETag", version)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(content)
+
+    def browser_has(self, version):
+        """True when the browser keeps this version. It has then been told to use it."""
+        if version not in self.headers.get("If-None-Match", ""):
+            return False
+        self.send_response(304)
+        self.send_header("ETag", version)
+        self.end_headers()
+        return True
+
+    def list_directory(self, path):
+        try:
+            entries = list(os.scandir(path))
+        except OSError:
+            return self.send_error(404, "Cannot list this folder")
+
+        pictures, others = [], []
+        for entry in entries:
+            try:
+                if entry.is_dir():
+                    others.append((0, entry.name.lower(), entry.name + "/"))
+                elif self.guess_type(entry.name).startswith("image/") and entry.is_file():
+                    pictures.append((-entry.stat().st_mtime_ns, entry.name))
+                else:
+                    others.append((1, entry.name.lower(), entry.name))
+            except OSError:
+                # A link to itself, or a file that was deleted just now.
+                continue
+
+        def link(name, inside=""):
+            # "./" keeps a name such as "a:b" from being read as an address.
+            address = "./" + urllib.parse.quote(name, errors="surrogateescape")
+            picture = inside and f'<img src="{address}" alt="" loading="lazy">'
+            return f'<a href="{address}">{picture}{html.escape(name)}</a>'
+
+        title = html.escape(urllib.parse.unquote(self.asks_for(), errors="surrogateescape"))
+        up = "" if self.asks_for() == "/" else '<li><a href="../">../</a></li>'
+        page = "\n".join([
+            "<!DOCTYPE html>",
+            '<html lang="en"><head><meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width">',
+            f"<title>{title}</title><style>{GALLERY_CSS}</style></head><body>",
+            f"<h1>{title}</h1>",
+            "<ul>", up, *(f"<li>{link(name)}</li>" for _, _, name in sorted(others)), "</ul>",
+            '<div class="pictures">', *(link(name, inside="picture") for _, name in sorted(pictures)), "</div>",
+            "</body></html>",
+        ]).encode(errors="surrogateescape")
+        self.send_content(page + (RELOAD_TAG if self.changes else b""), "text/html; charset=utf-8")
+
+    def end_headers(self):
+        # The browser may keep a copy, but asks each time whether it is still good.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def log_request(self, *args):
+        # Every open page asks for changes once a second.
+        if not self.asks_for().startswith("/.serve/"):
+            super().log_request(*args)
+
+    def log_error(self, format, *args):
+        # A connection that nobody used for a while was closed. That is normal.
+        if not (args and isinstance(args[0], TimeoutError)):
+            super().log_error(format, *args)
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self, listener, handler):
+        super().__init__(listener.getsockname(), handler, bind_and_activate=False)
+        self.socket.close()
+        self.socket = listener
+
+    def handle_error(self, request, client_address):
+        # A browser that leaves halfway is not a problem worth a traceback.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
+def listen(address, port):
+    """Listen on the address, or on all of them when it is None."""
+    if address is None and socket.has_dualstack_ipv6():
+        return socket.create_server(("", port), family=socket.AF_INET6, dualstack_ipv6=True)
+    family = socket.AF_INET6 if ":" in (address or "") else socket.AF_INET
+    return socket.create_server((address or "", port), family=family)
+
+def start(address, port, handler):
+    """A server on the port, or on the next free one."""
+    for candidate in range(port, min(port + PORTS_TO_TRY, 65536)):
+        try:
+            server = Server(listen(address, candidate), handler)
+        except OSError as problem:
+            if problem.errno == errno.EADDRINUSE:
+                continue
+            error(f"Cannot listen on {address or 'this computer'}, port {candidate}: {problem.strerror}")
+        if candidate != port:
+            log_warn(f"Port {port} is taken, so this is port {candidate}")
+        return server
+    error(f"Port {port} and the ones after it are taken")
+
+
+# --- The command line --------------------------------------------------------
+
+def tailnet():
+    """This computer on Tailscale: its address, and its name or None."""
+    if not shutil.which("tailscale"):
+        error("--tailnet needs tailscale, which is not installed")
+    asked = !(tailscale status --json --peers=false)
+    status = json.loads(asked.out) if asked.returncode == 0 else {}
+    addresses = (status.get("Self") or {}).get("TailscaleIPs") or []
+    if status.get("BackendState") != "Running" or not addresses:
+        error("Tailscale is not running")
+
+    address = next((ip for ip in addresses if ":" not in ip), addresses[0])
+    # The name only works when the tailnet has MagicDNS on.
+    has_names = (status.get("CurrentTailnet") or {}).get("MagicDNSEnabled")
+    return address, status["Self"]["DNSName"].partition(".")[0] if has_names else None
+
+def local_address():
+    """This computer's address on the local network, or None. The localip spell explains how."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+        except OSError:
+            return None
+        return probe.getsockname()[0]
+
+def show_qr(host, port):
+    """Show a QR code of a link that a phone can open."""
+    if host in ("localhost", "::1") or (host or "").startswith("127."):
+        log_warn(f"No QR code: only this computer can open {host}")
+        return
+    if host in (None, "0.0.0.0", "::"):
+        # Listening everywhere, but on a phone "localhost" is the phone itself.
+        host = local_address()
+        if not host:
+            log_warn("No QR code: this computer is not on a network")
+            return
+        log_info(f"For your phone: {link_to(host, port)}")
+    qrencode --type ANSIUTF8 @(link_to(host, port))
+
+def port_and_folder(args):
+    """Tell the port and the folder apart: a port is only digits."""
+    given = args["<port-or-folder>"]
+    ports = [text for text in given if text.isdecimal()]
+    folders = [text for text in given if not text.isdecimal()]
+    if args["--directory"]:
+        folders.append(args["--directory"])
+    if len(ports) > 1:
+        error(f"Give one port, not {len(ports)}")
+    if len(folders) > 1:
+        error(f"Give one folder, not {len(folders)}")
+
+    port = int(ports[0]) if ports else DEFAULT_PORT
+    if not 1 <= port <= 65535:
+        error(f"{port} is not a port. Ports go from 1 to 65535")
+    folder = os.path.abspath(os.path.expanduser(folders[0] if folders else "."))
+    if not os.path.isdir(folder):
+        error(f"There is no folder {folder}")
+    return port, folder
+
+def link_to(host, port):
+    return f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
+
+def main(args):
+    port, folder = port_and_folder(args)
+    address, name = args["--bind"], None
+    if args["--tailnet"]:
+        if address:
+            error("Use --tailnet or --bind, not both")
+        address, name = tailnet()
+
+    changes = None if args["--no-reload"] else Changes(folder)
+    server = start(address, port, functools.partial(Handler, directory=folder, changes=changes))
+    port = server.server_address[1]
+
+    link = link_to(name or address or "localhost", port)
+    log_info(f"Serving {folder}")
+    log_info(f"{link}  (or {link_to(address, port)})" if name else link)
+    if args["--qr"]:
+        show_qr(name or address, port)
+    sys.stdout.flush()
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="1.1.0"))
+
+# vim: ft=python
