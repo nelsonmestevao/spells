@@ -133,6 +133,27 @@ spl --version >/dev/null 2>&1
 git-branch-manager >/dev/null 2>&1
 keygen --version >/dev/null 2>&1
 
+# --- ports: only a confirmed choice sends TERM -------------------------------
+ports --version >/dev/null 2>&1
+"$SPELLS/tests/fixtures/traffic" >listening &
+traffic=$!
+for _ in $(seq 120); do
+  [[ -s listening ]] && break
+  sleep 0.5
+done
+read -r port owner <listening
+if [[ -n $owner ]] && ports --tcp "$port" | grep -q " $owner "; then
+  in_terminal wait:navigate Enter "wait:Send TERM" Enter -- ports --tcp --stop "$port"
+  expect_exit 1
+  in_terminal wait:navigate Enter "wait:Send TERM" y -- ports --tcp --stop "$port"
+  expect_exit 0
+  expect_on_screen "Sent TERM to"
+else
+  fail "Could not find the test listener"
+fi
+kill "$traffic" 2>/dev/null
+wait "$traffic" 2>/dev/null
+
 # --- a list to choose from (gum choose) --------------------------------------
 echo active >"$STAND_IN_STATE/systemctl"
 in_terminal wait:navigate Escape -- firewall

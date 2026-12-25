@@ -70,7 +70,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "li
 from spellbook import error, log_info, log_warn, parse_args, success
 ```
 
-`lib/processes.xsh` holds what `pscpu`, `psmem` and `psdisk` share: the list
+`lib/processes.xsh` holds what `pscpu`, `psmem`, `psdisk` and `psnet` share: the list
 of running processes, and the table of the biggest ones.
 
 `lib/spellbook.sh` does the same job for the bash spells:
@@ -111,8 +111,49 @@ The spells do not depend on it. Take `shims` off your `PATH` and they still
 run, just slower.
 
 - Skip it for one run: `NIX_SHELL_CACHE=off some-spell`
-- Start fresh: `rm -rf ~/.cache/nix-shell-cache`
+- See the packages, age and size of each saved environment with `spl cache`.
+- Start fresh with `spl cache --clear`. This clears the wrapper's saved
+  environments for all scripts. The packages stay in the Nix store.
 - It also speeds up any other script that starts with `#!/usr/bin/env nix-shell`.
+
+The wrapper and `spl cache` use `NIX_SHELL_CACHE_DIR` if set, otherwise
+`$XDG_CACHE_HOME/nix-shell-cache` or `~/.cache/nix-shell-cache`.
+
+## Checking your setup
+
+Run `spl doctor` after setup or a change to your shell. It checks spell
+headers against the nixpkgs pin in `spl`, executable permissions, system
+tools and which copy of each spell your PATH finds first. It exits with
+status 1 if it finds problems. It can also warn about optional tools.
+Use `spl warm` to check that Nix can build the environments.
+
+## Network activity
+
+```sh
+psnet                     # top ten apps by combined receive and send rate
+psnet -p -n 5             # five busiest processes
+ports                     # listening TCP and bound, unconnected UDP sockets
+ports 8000 --tcp          # who is listening here?
+ports 8000 --stop         # pick one listener and confirm before sending TERM
+```
+
+`psnet` samples for one second. Linux uses `ss` and counts TCP connections
+present in both samples, so it misses short connections and UDP. macOS
+uses per-process totals from `nettop`. The system can hide other users'
+processes from both spells.
+
+## Old Git branches
+
+```sh
+git stale                    # branches and detached worktrees at least 30 days old
+git stale release --days 14  # compare with release, starting at two weeks
+```
+
+Age comes from the last commit on each branch. The report shows whether
+that commit is reachable from the base and whether its worktree has
+uncommitted changes. A squash merge may still show up as unmerged.
+The default base is the last fetched default branch of origin, with a
+local branch as fallback. The report leaves branches and worktrees alone.
 
 ## Staying on the latest nixpkgs
 

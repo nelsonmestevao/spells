@@ -15,7 +15,7 @@ source "$(dirname "$0")/lib/checks.sh"
 # A wrong option must print the usage first, with no xonsh traceback hint
 # above it.
 for spell in cdoc chtml cpdf cxls diskspace excoveralls-report firewall fulldoctest \
-  hexdiff jpg2jxl pscpu psdisk psmem spl git-sync-branches git-sync-worktrees \
+  hexdiff jpg2jxl pscpu psdisk psmem psnet ports spl git-stale git-sync-branches git-sync-worktrees \
   git-worktree-select; do
   expect "Usage:" "$spell" --help
   expect "Usage:" first_line "$spell" --nope
@@ -55,6 +55,31 @@ expect "none" undescribed
 expect "All 3 environments are ready" own/spl warm
 expect "already uses nixpkgs $pinned" own/spl bump "$pinned"
 expect "is not a full commit hash" own/spl bump abc123
+
+# doctor must find spells that lost their executable bit, even though list
+# skips them. Give a copy of cowecho a different pin and break its header.
+cp own/cowecho own/broken
+chmod -x own/broken
+expect "broken: not executable" own/spl doctor
+sed "2s/$pinned/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/; 4d" own/cowecho >own/broken
+expect "broken: missing or different nixpkgs pin" own/spl doctor
+sed '4d' own/cowecho >own/broken
+expect "broken: missing or unknown interpreter" own/spl doctor
+expect "cowecho: PATH finds" own/spl doctor
+mv own/broken outside
+
+# cache must never run the files it reads or remove unrelated files.
+mkdir saved
+printf '%s\n' 'saved_header=example' 'saved_at=1' 'extra_path=$(touch ran)' 'extra_pythonpath=' >saved/123
+echo other >saved/456
+ln -s 123 saved/789
+test_cache() {
+  NIX_SHELL_CACHE_DIR=$TMP/saved NIX_SHELL_CACHE=off own/spl cache "$@"
+}
+expect "123" test_cache
+expect "Cleared 1 saved" test_cache --clear
+expect "Found 0 saved" test_cache
+expect "intact" bash -c '[[ -f saved/456 && -L saved/789 && ! -e ran && ! -e saved/123 ]] && echo intact'
 
 # This comes last: after it, the copy of spl names a commit that does not exist.
 made_up=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

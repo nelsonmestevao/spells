@@ -91,6 +91,26 @@ fi
 kill "$writer" 2>/dev/null
 wait "$writer" 2>/dev/null
 
+# --- ports and psnet ---------------------------------------------------------
+"$SPELLS/tests/fixtures/traffic" >listening &
+traffic=$!
+for _ in $(seq 120); do
+  [[ -s listening ]] && break
+  sleep 0.5
+done
+read -r port owner <listening
+expect "is not a port" ports 65536
+expect "$port  TCP" ports --tcp "$port"
+expect "$port  UDP" ports --udp "$port"
+expect " $owner " ports --tcp "$port"
+expect "-n takes a number" psnet -n many
+expect "RECEIVE        SEND  PROCS  APP" psnet
+if [[ $(uname) == Linux ]]; then
+  expect " $owner " psnet --processes -n 100
+fi
+kill "$traffic" 2>/dev/null
+wait "$traffic" 2>/dev/null
+
 # --- diskspace ---------------------------------------------------------------
 # It measures the apps in your home folder, so it gets a pretend home with one
 # app in it: its data and its cache on Linux, its .app and its cache on macOS.

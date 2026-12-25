@@ -33,4 +33,16 @@ for name in os.listdir("."):
     if os.path.isfile(name):
         folder = folder_for(name)
         os.makedirs(folder, exist_ok=True)
-        os.rename(name, os.path.join(folder, name))
+        # A second download with the same name must never replace the first.
+        # Creating a link fails atomically if the destination already exists.
+        stem, extension = os.path.splitext(name)
+        destination = name
+        number = 1
+        while True:
+            try:
+                os.link(name, os.path.join(folder, destination), follow_symlinks=False)
+                break
+            except FileExistsError:
+                destination = f"{stem} ({number}){extension}"
+                number += 1
+        os.unlink(name)

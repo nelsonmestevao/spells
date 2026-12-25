@@ -1,0 +1,87 @@
+#!/usr/bin/env nix-shell
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/c6886d43ba48ee635b6fdd0959ce725b4d72efd2.tar.gz
+#! nix-shell -p "if stdenv.hostPlatform.isLinux then iproute2 else null" python313 python313Packages.xonsh python313Packages.docopt
+#! nix-shell -i xonsh
+"""
+Show which apps receive and send the most data right now.
+
+Samples visible processes for one second. Linux counts TCP connections
+present in both samples. macOS uses nettop totals.
+
+Usage:
+  {program} [-n <count>] [--processes]
+  {program} (-h | --help)
+  {program} --version
+
+Options:
+  -n <count>             How many lines to show [default: 10].
+  -p --processes         One line per process, with its PID.
+  -h --help              Show this screen.
+  -v --version           Show version.
+
+Needs from your system:
+  ps, and nettop on macOS.
+"""
+
+from collections import defaultdict
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from spellbook import error, line_count, parse_args
+from processes import print_top
+
+
+def linux_counts():
+    # Keep counters by socket until after subtraction. If a browser closes
+    # one connection, its old total must not cancel traffic on the others.
+    result = !(ss -HtinpeO)
+    if result.returncode:
+        error(result.errors.strip() or "Could not read TCP statistics.")
+    counts = {}
+    for line in result.out.splitlines():
+        owner = re.search(r",pid=(\d+),fd=", line)
+        socket = re.search(r"\bsk:([0-9a-f]+)", line)
+        if owner and socket:
+            totals = dict(re.findall(r"\b(bytes_received|bytes_sent):(\d+)", line))
+            counts[int(owner[1]), socket[1]] = (int(totals.get("bytes_received", 0)),
+                                                int(totals.get("bytes_sent", 0)))
+    return counts
+
+def macos_counts():
+    result = !(nettop -P -n -x -L 1 -J bytes_in,bytes_out)
+    if result.returncode:
+        error(result.errors.strip() or "Could not read network statistics.")
+    counts = {}
+    for line in result.out.splitlines():
+        row = re.search(r"\.(\d+),(\d+),(\d+),?\s*$", line)
+        if row:
+            counts[int(row[1]), None] = (int(row[2]), int(row[3]))
+    return counts
+
+def rates(sample):
+    before = sample()
+    start = time.monotonic()
+    time.sleep(1)
+    after = sample()
+    elapsed = time.monotonic() - start
+    totals = defaultdict(lambda: [0, 0])
+    for key in before.keys() & after.keys():
+        pid, _ = key
+        for direction in (0, 1):
+            delta = after[key][direction] - before[key][direction]
+            totals[pid][direction] += max(delta, 0) / elapsed
+    return totals
+
+def main(args):
+    count = line_count(args)
+    sample = macos_counts if sys.platform == "darwin" else linux_counts
+    print_top("net", count, args["--processes"], network=rates(sample))
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="0.1.0"))
+
+# vim: ft=python

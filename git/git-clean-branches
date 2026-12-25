@@ -31,7 +31,8 @@ done
 current_branch=$(git branch --show-current 2>/dev/null || echo "")
 
 # With no branch given, compare against the remote's default branch.
-[[ -n $main_branch ]] || main_branch=$(default_branch)
+default=$(default_branch)
+main_branch=${main_branch:-$default}
 
 run() {
   if $dry_run; then
@@ -43,7 +44,7 @@ run() {
 
 # The branch to compare against, main, master and the branch you are on.
 always_stays() {
-  [[ $1 == "$main_branch" || $1 == main || $1 == master || $1 == "$current_branch" ]]
+  [[ $1 == "$main_branch" || $1 == "$default" || $1 == main || $1 == master || $1 == "$current_branch" ]]
 }
 
 # The folder of the worktree that has a branch checked out, if there is one.
@@ -103,8 +104,9 @@ done
 
 # Delete remote branches that are merged
 if $remote; then
-  remote_merged=$(git branch -r --merged "origin/$main_branch" | grep -v "main\|master\|HEAD" | grep "origin" | sed 's/origin\///' || true)
-  for branch in $remote_merged; do
+  git for-each-ref --format='%(refname:strip=3)' --merged "origin/$main_branch" refs/remotes/origin/ | while read -r branch; do
+    [[ $branch == HEAD ]] && continue
+    always_stays "$branch" && continue
     echo "Deleting remote branch: origin/$branch"
     run git push origin --delete "$branch"
   done

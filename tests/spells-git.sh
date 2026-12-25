@@ -211,6 +211,21 @@ fire_branch=(git --git-dir=fire.git log -1 --branches="fire-main-*" --name-only 
 expect "save it" "${fire_branch[@]}"
 expect "unsaved" "${fire_branch[@]}"
 
+# --- git stale ---------------------------------------------------------------
+cloned_repo stale main
+in_dir stale git branch merged
+in_dir stale git worktree add --quiet "../old folder" -b old
+GIT_COMMITTER_DATE=2001-01-01T12:00:00Z commit "old folder" change
+expect "no      old  clean" in_dir stale git stale
+touch "old folder/untracked"
+expect "old  dirty" in_dir stale git stale
+expect "yes     merged  -" in_dir stale git stale --days 0
+in_dir stale git worktree add --quiet --detach ../detached-old old
+expect "no      (detached)  clean" in_dir stale git stale
+expect "Could not compare" in_dir stale git stale nope
+expect "non-negative" in_dir stale git stale --days nope
+expect "No branches" in_dir stale git stale --days 100000
+
 # --- git clean-branches ------------------------------------------------------
 # Merged branches go, also when they live in a worktree. A worktree with work
 # that is not committed stays, and so does every branch that is not merged.
@@ -253,6 +268,16 @@ expect "(dry-run) git branch -D squashed" in_dir squash git-clean-branches --dry
 expect "Deleting squash-merged branch: squashed" in_dir squash git-clean-branches release
 expect "current main release" bash -c 'cd squash && git branch --format="%(refname:short)" | paste -sd " " -'
 expect "(dry-run) git push origin --delete remote-merged" in_dir squash git-clean-branches --remote --dry-run release
+
+# The base, current and remote default branch all stay. A branch whose
+# name merely contains "main" is still eligible for deletion.
+cloned_repo custom trunk
+in_dir custom git switch --quiet -c release
+in_dir custom git switch --quiet -c current
+in_dir custom git push --quiet origin release current current:domain-fix
+in_dir custom git remote set-head origin trunk
+in_dir custom git-clean-branches --remote release
+expect $'current\nrelease\ntrunk' git --git-dir=custom.git branch --format='%(refname:short)'
 
 # --- git spells that ask questions (only the part that needs no terminal) ----
 mkdir not-a-repo

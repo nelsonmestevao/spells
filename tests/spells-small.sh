@@ -73,28 +73,35 @@ expect "4" math 2+2
 expect "2.50" math "scale=2; 10/4"
 
 expect "Needs 3 parameters" split-video.sh
-# A pretend ffmpeg and ffprobe: the video lasts 5 seconds and each part 2, so it
-# takes three parts. bash runs the spell, or nix would put the real ones first.
+# Fractional parts, including one shorter than a second.
 mkdir video-tools
-printf '#!/bin/sh\necho "encode: $*"\n' >video-tools/ffmpeg
-printf '#!/bin/sh\ncase $2 in *-[0-9].mp4) echo 2.7 ;; *) echo 5.9 ;; esac\n' >video-tools/ffprobe
+cat >video-tools/ffmpeg <<'SH'
+#!/bin/sh
+echo "encode: $*"
+exit "${ENCODER_STATUS:-0}"
+SH
+cat >video-tools/ffprobe <<'SH'
+#!/bin/sh
+case $2 in
+  *-1.mp4) echo "${FIRST_PART:-0.7}" ;;
+  *-2.mp4) echo 2.7 ;;
+  *) echo 3.4 ;;
+esac
+SH
 chmod +x video-tools/*
-with_video_tools() {
-  PATH=$TMP/video-tools:$PATH "$@"
+split_film() {
+  PATH=$TMP/video-tools:$PATH bash "$SPELLS/split-video.sh" "my film.mov" 1000 "-c copy"
+  echo "exit $?"
 }
-expect 'Duration of source video: 5
-ffmpeg -i my film.mov -ss 0 -fs 1000 -c copy my film-1.mp4
-encode: -ss 0 -i my film.mov -fs 1000 -c copy my film-1.mp4
-Duration of my film-1.mp4: 2
-Part No. 2 starts at 2
-ffmpeg -i my film.mov -ss 2 -fs 1000 -c copy my film-2.mp4
-encode: -ss 2 -i my film.mov -fs 1000 -c copy my film-2.mp4
-Duration of my film-2.mp4: 2
-Part No. 3 starts at 4
-ffmpeg -i my film.mov -ss 4 -fs 1000 -c copy my film-3.mp4
-encode: -ss 4 -i my film.mov -fs 1000 -c copy my film-3.mp4
-Duration of my film-3.mp4: 2
-Part No. 4 starts at 6' with_video_tools bash "$SPELLS/split-video.sh" "my film.mov" 1000 "-c copy"
+expect 'Duration of source video: 3.400000
+Part No. 1 starts at 0.000000
+encode: -ss 0.000000 -i my film.mov -fs 1000 -c copy my film-1.mp4
+Part No. 2 starts at 0.700000
+encode: -ss 0.700000 -i my film.mov -fs 1000 -c copy my film-2.mp4
+exit 0' split_film
+ENCODER_STATUS=1 expect "exit 1" split_film
+FIRST_PART=0 expect "Could not read a positive duration" split_film
+FIRST_PART=N/A expect "exit 1" split_film
 
 # matrix runs until a key is pressed, so one is piped in.
 expect "exit 0" bash -c 'printf x | TERM=xterm matrix >/dev/null 2>&1; echo "exit $?"'
@@ -118,6 +125,11 @@ expect "photo.png" ls home/Downloads/Images
 expect "scan.bmp" ls home/Downloads/Images
 expect "notes.pdf" ls home/Downloads/Documents
 expect "unknown.xyz" ls home/Downloads/Misc
+echo first >home/Downloads/Documents/notes.pdf
+echo second >home/Downloads/notes.pdf
+with_pretend_home clean_downloads_folder
+expect first cat home/Downloads/Documents/notes.pdf
+expect second cat "home/Downloads/Documents/notes (1).pdf"
 
 # --- gensecret ---------------------------------------------------------------
 expect "64 characters" bash -c 'echo "$(gensecret | tr -d "\n" | wc -c | tr -d " ") characters"'

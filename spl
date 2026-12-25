@@ -11,6 +11,8 @@ Usage:
   {program} list
   {program} bump [<revision>]
   {program} warm
+  {program} cache [--clear]
+  {program} doctor
   {program} (-h | --help)
   {program} --version
 
@@ -22,11 +24,14 @@ Commands:
             or to <revision> (a full commit hash).
   warm      Build the environment of every spell now, so that none is slow
             on its first run. Worth doing after a bump.
+  cache     Show the age and size of saved nix-shell environments.
+  doctor    Check headers, permissions, system tools and PATH.
 
 Options:
   -h --help                    Show this screen.
   -v --version                 Show version.
   -d --description=<desc>      Short description of the spell.
+  --clear                      Remove all saved environments from the shim cache.
 
 Needs from your system:
   git, and $EDITOR set to your editor.
@@ -34,12 +39,15 @@ Needs from your system:
 
 import os
 import re
+import shutil
 import sys
 import tempfile
+import time
 import urllib.request
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
-from spellbook import ask, error, failure, log_info, parse_args, success
+from spellbook import ask, error, failure, log_info, log_warn, parse_args, success
 
 
 # The folder this file is in. Every command works on the spells next to it.
@@ -127,7 +135,7 @@ def edit_spell(name):
 
     $EDITOR @(path)
 
-def spells():
+def spells(include_disabled=False):
     """(name as you type it, path) of each spell here and in git/."""
     found = []
     for folder, is_git in ((SPELLS, False), (os.path.join(SPELLS, "git"), True)):
@@ -135,7 +143,9 @@ def spells():
             continue
         for name in sorted(os.listdir(folder)):
             path = os.path.join(folder, name)
-            if name.startswith(".") or not os.path.isfile(path) or not os.access(path, os.X_OK):
+            if name.startswith(".") or not os.path.isfile(path):
+                continue
+            if not os.access(path, os.X_OK) and (not include_disabled or name in ("README.md", "spells.init")):
                 continue
             # git-browse is run as "git browse".
             found.append((name.replace("git-", "git ", 1) if is_git else name, path))
@@ -272,6 +282,106 @@ def warm():
         error(f"{ready} environments are ready. Not built: {', '.join(spells_left_out)}")
     success(f"All {len(spells_with)} environments are ready")
 
+def cache_entries(folder):
+    # Read the wrapper's four assignments as data. Never source a cache file.
+    if not folder.exists():
+        return
+    for path in sorted(folder.iterdir()):
+        if not re.fullmatch("[0-9]+", path.name) or path.is_symlink() or not path.is_file():
+            continue
+        lines = path.read_text(errors="replace").splitlines()
+        if len(lines) != 4 or not lines[0].startswith("saved_header="):
+            continue
+        if not lines[2].startswith("extra_path=") or not lines[3].startswith("extra_pythonpath="):
+            continue
+        saved = re.fullmatch(r"saved_at=([0-9]{1,12})", lines[1])
+        if saved:
+            packages = re.search(r"#! *nix-shell -p (.*?)(?:\\n|$)", lines[0])
+            yield path, int(saved[1]), packages[1] if packages else "-"
+
+def cache(clear):
+    root = os.getenv("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    folder = Path(os.getenv("NIX_SHELL_CACHE_DIR") or os.path.join(root, "nix-shell-cache"))
+    count = total = 0
+    now = int(time.time())
+    print(folder)
+    if not clear:
+        print("       KEY      AGE     BYTES  PACKAGES")
+    try:
+        for path, saved, packages in cache_entries(folder):
+            size = path.stat().st_size
+            if clear:
+                path.unlink()
+            else:
+                seconds = max(0, now - saved)
+                age = f"{seconds // 86400}d" if seconds >= 86400 else f"{seconds // 60}m"
+                print(f"{path.name:>10}  {age:>7}  {size:>8}  {packages}")
+            total += size
+            count += 1
+    except OSError as problem:
+        error(f"Could not access the cache: {problem}")
+    action = "Cleared" if clear else "Found"
+    success(f"{action} {count} saved environments ({total} bytes)")
+
+def header_problem(path, pin):
+    with open(path, errors="replace") as f:
+        first, source, packages, interpreter = [f.readline().rstrip() for _ in range(4)]
+    if first in ("#!/usr/bin/env bash", "#!/bin/sh"):
+        return
+    if first != "#!/usr/bin/env nix-shell":
+        return "invalid shebang"
+    if source != pin or not PINNED_NIXPKGS.fullmatch(source.removeprefix("#! nix-shell -I nixpkgs=")):
+        return "missing or different nixpkgs pin"
+    if not re.fullmatch(r"#! nix-shell -p \S.*", packages):
+        return "missing nix-shell packages (-p)"
+    if not re.fullmatch(r"#! nix-shell -i (bash|sh|xonsh|python3?)", interpreter):
+        return "missing or unknown interpreter (-i)"
+
+def doctor():
+    problems = []
+    with open(__file__) as f:
+        pin = f.readlines()[1].strip()
+    files = spells(include_disabled=True)
+    for name, path in files:
+        try:
+            issue = header_problem(path, pin)
+        except OSError as problem:
+            issue = str(problem)
+        if issue:
+            problems.append(f"{name}: {issue}")
+        if not os.access(path, os.X_OK):
+            problems.append(f"{name}: not executable")
+            continue
+        command = os.path.basename(path)
+        resolved = shutil.which(command)
+        if not resolved:
+            problems.append(f"{name}: {command} is missing from PATH")
+        elif not os.path.samefile(resolved, path):
+            problems.append(f"{name}: PATH finds {resolved} first")
+
+    tools = {"git": "spl and git spells", "ps": "process spells", "nix-shell": "spells"}
+    if sys.platform == "darwin":
+        tools.update(lsof="ports", nettop="psnet", open="git browse")
+    else:
+        tools.update(systemctl="firewall", sudo="firewall", **{"nix-store": "diskspace", "xdg-open": "git browse"})
+    for tool, used_by in tools.items():
+        if not shutil.which(tool):
+            problems.append(f"{used_by}: missing {tool}")
+    if not os.getenv("EDITOR"):
+        log_warn("Set EDITOR for spl new and spl edit.")
+    if not shutil.which("tailscale"):
+        log_warn("serve --tailnet needs tailscale.")
+    clipboard = [("pbcopy", "pbpaste"), ("xsel",)]
+    if os.getenv("WAYLAND_DISPLAY"):
+        clipboard.append(("wl-copy", "wl-paste"))
+    if not any(all(shutil.which(tool) for tool in pair) for pair in clipboard):
+        problems.append("clip: missing clipboard tools (wl-clipboard, pbcopy/pbpaste or xsel)")
+    for problem in problems:
+        failure(problem)
+    if problems:
+        error(f"Checked {len(files)} spells, found {len(problems)} problems")
+    success(f"Checked {len(files)} spells, no problems found")
+
 def main(args):
     if args["new"]:
         new_spell(args["<name>"], args["--description"])
@@ -283,8 +393,12 @@ def main(args):
         bump(args["<revision>"])
     elif args["warm"]:
         warm()
+    elif args["cache"]:
+        cache(args["--clear"])
+    elif args["doctor"]:
+        doctor()
 
 if __name__ == "__main__":
-    main(parse_args(__doc__, __file__, version="0.7.0"))
+    main(parse_args(__doc__, __file__, version="0.8.0"))
 
 # vim: ft=python

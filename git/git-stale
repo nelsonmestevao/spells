@@ -1,0 +1,93 @@
+#!/usr/bin/env nix-shell
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/c6886d43ba48ee635b6fdd0959ce725b4d72efd2.tar.gz
+#! nix-shell -p python313 python313Packages.xonsh python313Packages.docopt
+#! nix-shell -i xonsh
+"""
+Find old local branches and detached worktrees and show their merge status.
+
+Age is the time since the tip commit. Skips the base, main, master, develop
+and dev. Uses the last fetched origin branch when available. Does not fetch,
+delete branches or change worktrees.
+
+Usage:
+  {program} [<base>] [--days=<days>]
+  {program} (-h | --help)
+  {program} --version
+
+Options:
+  -d --days=<days>       Minimum age in days [default: 30].
+  -h --help              Show this screen.
+  -v --version           Show version.
+
+Needs from your system:
+  git.
+"""
+
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+from spellbook import PRINCIPAL_BRANCHES, default_branch, error, parse_args, worktrees
+
+
+def worktree_status(path):
+    if not path:
+        return "-"
+    result = !(git --no-optional-locks -C @(path) status --porcelain --untracked-files=normal)
+    state = "unknown" if result.returncode else "dirty" if result.out else "clean"
+    return f"{state}  {path}"
+
+def main(args):
+    days = args["--days"]
+    if not days.isdecimal():
+        error("--days takes a non-negative number of days.")
+    trees = worktrees()
+    checked_out = {branch: path for path, branch in trees if branch}
+    base = args["<base>"] or default_branch()
+    remote = f"origin/{base}"
+    if not args["<base>"] and !(git show-ref --verify --quiet @(f"refs/remotes/{remote}")).returncode == 0:
+        base = remote
+
+    merged = !(git for-each-ref @(f"--merged={base}") '--format=%(refname:strip=2)' refs/heads)
+    if merged.returncode:
+        error(f"Could not compare branches with '{base}'.")
+    merged_names = set(merged.out.splitlines())
+    skipped = PRINCIPAL_BRANCHES | {base, base.removeprefix("origin/")}
+    branches = $(git for-each-ref '--format=%(committerdate:unix) %(refname:strip=2)' refs/heads)
+    tips = []
+    for line in branches.splitlines():
+        timestamp, branch = line.split(" ", 1)
+        if branch not in skipped:
+            tips.append((int(timestamp), branch, branch in merged_names, checked_out.get(branch)))
+
+    for path, branch in trees:
+        # A bare repo has no checkout and no .git file.
+        if branch or not os.path.exists(os.path.join(path, ".git")):
+            continue
+        timestamp = $(git -C @(path) log -1 --format=%ct)
+        ancestor = !(git -C @(path) merge-base --is-ancestor HEAD @(base))
+        if ancestor.returncode > 1:
+            error(f"Could not compare {path} with '{base}'.")
+        tips.append((int(timestamp), "(detached)", ancestor.returncode == 0, path))
+
+    now = int(time.time())
+    print(f"Compared with {base}")
+    print("   AGE  MERGED  BRANCH  WORKTREE")
+    found = False
+    for timestamp, branch, included, path in sorted(tips):
+        age = max(0, (now - timestamp) // 86400)
+        if age < int(days):
+            continue
+        state = "yes" if included else "no"
+        status = worktree_status(path)
+        print(f"{age:>5}d  {state:<6}  {branch}  {status}")
+        found = True
+    if not found:
+        print(f"No branches or worktrees at least {days} days old.")
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="0.1.0"))
+
+# vim: ft=python

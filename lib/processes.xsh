@@ -1,5 +1,5 @@
 """
-What pscpu, psmem and psdisk share: a list of the running processes, added up
+What pscpu, psmem, psdisk and psnet share: a list of the running processes, added up
 by app, and the table of the biggest ones.
 
 A spell loads it the same way as spellbook:
@@ -118,13 +118,12 @@ def disk_right_now(seconds=1):
     used = disk_used_on_macos if sys.platform == "darwin" else disk_used_on_linux
     return per_second(used, seconds)
 
-def processes(disk=False):
+def processes(disk=False, network=None):
     """Every running process, as a dict with pid, user, cpu, mem (in KB), name and app.
 
-    With disk, also read and write: bytes per second, measured over one
-    second. psdisk shows no CPU, so it skips the wait for the CPU on Linux.
+    Only sample the CPU when we have no other rates to measure.
     """
-    cpu = cpu_right_now() if sys.platform == "linux" and not disk else {}
+    cpu = cpu_right_now() if sys.platform == "linux" and not disk and network is None else {}
     moved = disk_right_now() if disk else {}
 
     found = []
@@ -140,6 +139,7 @@ def processes(disk=False):
             program = program.split()[0]
 
         read, write = moved.get(pid, (0, 0))
+        received, sent = (network or {}).get(pid, (0, 0))
         found.append({
             "pid": pid,
             "user": user,
@@ -148,12 +148,15 @@ def processes(disk=False):
             "read": read,
             "write": write,
             "disk": read + write,
+            "received": received,
+            "sent": sent,
+            "net": received + sent,
             "name": name_of(program),
             "app": app_of(program),
         })
     return found
 
-ADDED_UP = ("cpu", "mem", "read", "write", "disk")
+ADDED_UP = ("cpu", "mem", "read", "write", "disk", "received", "sent", "net")
 
 def by_app(found):
     """One entry per app, with the CPU, memory and disk of its processes added up."""
@@ -186,6 +189,8 @@ COLUMNS = {
     "cpu": ("CPU", 7, lambda row: f"{row['cpu']:.1f}%"),
     "mem": ("MEM", 7, lambda row: size(row["mem"])),
     "read": ("READ", 10, lambda row: speed(row["read"])),
+    "received": ("RECEIVE", 10, lambda row: speed(row["received"])),
+    "sent": ("SEND", 10, lambda row: speed(row["sent"])),
     "write": ("WRITE", 10, lambda row: speed(row["write"])),
 }
 
@@ -194,16 +199,16 @@ SHOWN = {
     "cpu": ("cpu", "mem"),
     "mem": ("mem", "cpu"),
     "disk": ("read", "write"),
+    "net": ("received", "sent"),
 }
 
-def print_top(sort_by, count, per_process):
-    """Print the count biggest apps, or processes, by "cpu", "mem" or "disk"."""
-    found = processes(disk=sort_by == "disk")
+def print_top(sort_by, count, per_process, network=None):
+    """Print the count biggest apps, or processes, by CPU, memory, disk or network."""
+    found = processes(disk=sort_by == "disk", network=network)
     rows = found if per_process else by_app(found)
     rows.sort(key=lambda row: row[sort_by], reverse=True)
-    if sort_by == "disk":
-        # Most processes touch no disk at all. A list of zeros says nothing.
-        rows = [row for row in rows if row["disk"] > 0]
+    if sort_by in ("disk", "net"):
+        rows = [row for row in rows if row[sort_by] > 0]
 
     columns = [COLUMNS[column] for column in SHOWN[sort_by]]
     heads = "  ".join(f"{head:>{width}}" for head, width, _ in columns)
@@ -220,5 +225,7 @@ def print_top(sort_by, count, per_process):
         for row in rows[:count]:
             print(f"{numbers(row)}  {row['count']:>5}  {row['app']}")
 
-    if not rows:
+    if not rows and sort_by == "net":
+        print("No traffic detected for visible processes in the last second.")
+    elif not rows:
         print("No process you can see used the disk in the last second.")

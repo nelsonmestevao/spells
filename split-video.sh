@@ -29,48 +29,38 @@ FILE="$1"
 SIZELIMIT="$2"
 FFMPEG_ARGS="$3"
 
-# duration_of <video>: how long it lasts, in whole seconds.
+# Keep ffprobe's fractions of a second. Rounding each part down can leave
+# the next part starting at exactly the same place.
 duration_of() {
-  ffprobe -i "$1" -show_entries format=duration -v quiet -of default=noprint_wrappers=1:nokey=1 | cut -d. -f1
+  local duration fraction
+  duration=$(ffprobe -i "$1" -show_entries format=duration -v quiet -of default=noprint_wrappers=1:nokey=1) || return 1
+  [[ $duration =~ ^([0-9]+)([.]([0-9]+))?$ ]] || return 1
+  fraction=${BASH_REMATCH[3]}000000
+  echo "$((10#${BASH_REMATCH[1]} * 1000000 + 10#${fraction:0:6}))"
 }
 
-# Duration of the source video
-DURATION=$(duration_of "$FILE")
+# ffmpeg expects seconds. Internally all times are in microseconds.
+seconds() {
+  printf '%d.%06d' "$(($1 / 1000000))" "$(($1 % 1000000))"
+}
 
-# Duration that has been encoded so far
-CUR_DURATION=0
+if ! duration=$(duration_of "$FILE") || ((duration == 0)); then
+  echo "Could not read the duration of $FILE" >&2
+  exit 1
+fi
 
-# Filename of the source video (without extension)
-BASENAME="${FILE%.*}"
-
-# Extension for the video parts
-EXTENSION="mp4"
-
-# Number of the current video part
+echo "Duration of source video: $(seconds "$duration")"
+read -r -a options <<<"$FFMPEG_ARGS"
+start=0
 i=1
-
-echo "Duration of source video: $DURATION"
-
-# Until the duration of all partial videos has reached the duration of the source video
-while [[ $CUR_DURATION -lt $DURATION ]]; do
-  # Filename of the next video part
-  NEXTFILENAME="$BASENAME-$i.$EXTENSION"
-
-  # Encode next part. FFMPEG_ARGS holds several arguments in one string, so
-  # it stays unquoted.
-  # shellcheck disable=SC2086
-  echo ffmpeg -i "$FILE" -ss "$CUR_DURATION" -fs "$SIZELIMIT" $FFMPEG_ARGS "$NEXTFILENAME"
-  # shellcheck disable=SC2086
-  ffmpeg -ss "$CUR_DURATION" -i "$FILE" -fs "$SIZELIMIT" $FFMPEG_ARGS "$NEXTFILENAME"
-
-  # Duration of the new part
-  NEW_DURATION=$(duration_of "$NEXTFILENAME")
-
-  # Total duration encoded so far
-  CUR_DURATION=$((CUR_DURATION + NEW_DURATION))
-
+while ((start < duration)); do
+  part="${FILE%.*}-$i.mp4"
+  echo "Part No. $i starts at $(seconds "$start")"
+  ffmpeg -ss "$(seconds "$start")" -i "$FILE" -fs "$SIZELIMIT" "${options[@]}" "$part" || exit 1
+  if ! length=$(duration_of "$part") || ((length == 0)); then
+    echo "Could not read a positive duration for $part" >&2
+    exit 1
+  fi
+  start=$((start + length))
   i=$((i + 1))
-
-  echo "Duration of $NEXTFILENAME: $NEW_DURATION"
-  echo "Part No. $i starts at $CUR_DURATION"
 done

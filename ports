@@ -1,0 +1,111 @@
+#!/usr/bin/env nix-shell
+#! nix-shell -I nixpkgs=https://github.com/NixOS/nixpkgs/archive/c6886d43ba48ee635b6fdd0959ce725b4d72efd2.tar.gz
+#! nix-shell -p "if stdenv.hostPlatform.isLinux then iproute2 else null" gum python313 python313Packages.xonsh python313Packages.docopt
+#! nix-shell -i xonsh
+"""
+List listening ports and the processes using them.
+
+Shows TCP listeners and unconnected UDP sockets. Some owners may be hidden
+by the system. With --stop, pick one process and confirm before sending TERM.
+
+Usage:
+  {program} [<port>] [--tcp | --udp] [--stop]
+  {program} (-h | --help)
+  {program} --version
+
+Options:
+  --tcp                  Only TCP listeners.
+  --udp                  Only bound UDP sockets.
+  -s --stop              Ask which process to stop.
+  -h --help              Show this screen.
+  -v --version           Show version.
+
+Needs from your system:
+  lsof on macOS.
+"""
+
+import os
+import re
+import signal
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+from spellbook import ask, error, parse_args, pick, success
+
+
+def linux_listeners():
+    result = !(ss -Hltunp)
+    if result.returncode:
+        error(result.errors.strip() or "Could not list ports.")
+    for line in result.out.splitlines():
+        proto, _, _, _, local, rest = line.split(None, 5)
+        owners = re.findall(r'\("([^"]*)",pid=(\d+),fd=', rest)
+        for name, pid in owners or [("-", "0")]:
+            yield proto.upper(), local, int(pid), name
+
+def macos_listeners():
+    # Field output keeps spaces in names and IPv6 addresses intact.
+    result = !(lsof -nP -iTCP -sTCP:LISTEN -iUDP -FpcPn)
+    if result.returncode and (result.errors or result.returncode != 1):
+        error(result.errors.strip() or "Could not list ports.")
+    for field in result.out.splitlines():
+        kind, value = field[:1], field[1:]
+        if kind == "p":
+            pid = int(value)
+        elif kind == "c":
+            name = value
+        elif kind == "P":
+            proto = value
+        elif kind == "n" and "->" not in value:
+            yield proto, value, pid, name
+
+def listeners(args):
+    source = macos_listeners if sys.platform == "darwin" else linux_listeners
+    rows = set()
+    for proto, local, pid, name in source():
+        if (args["--tcp"] and proto != "TCP") or (args["--udp"] and proto != "UDP"):
+            continue
+        address, _, port = local.rpartition(":")
+        if port.isdecimal() and (not args["<port>"] or int(port) == int(args["<port>"])):
+            rows.add((int(port), proto, address, pid, name))
+    return sorted(rows)
+
+def show(row):
+    port, proto, address, pid, name = row
+    return f"{port:>5}  {proto:<5}  {address:<20}  {pid or '-':>6}  {name}"
+
+def main(args):
+    port = args["<port>"]
+    if port is not None and not (port.isdecimal() and 1 <= int(port) <= 65535):
+        error(f"'{port}' is not a port (1 to 65535).")
+    rows = listeners(args)
+    if not args["--stop"]:
+        print(show(("PORT", "PROTO", "ADDRESS", "PID", "NAME")))
+        for row in rows:
+            print(show(row))
+        if not rows:
+            print("No matching ports.")
+        return
+
+    choices = {show(row).strip(): row for row in rows if row[3] > 1}
+    if not choices:
+        error("No matching process with a visible PID.")
+    if not sys.stdin.isatty():
+        error("Stopping a listener requires a terminal.")
+    selected = pick(choices, "Pick a listener to stop")
+    row = choices[selected]
+    _, _, _, pid, name = row
+    ask("confirm", "--default=false", f"Send TERM to {name} (PID {pid})?")
+    if row not in listeners(args):
+        error("The listener changed. No signal sent.")
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError as problem:
+        error(f"Could not stop {name}: {problem}")
+    success(f"Sent TERM to {name} (PID {pid})")
+
+
+if __name__ == "__main__":
+    main(parse_args(__doc__, __file__, version="0.1.0"))
+
+# vim: ft=python
